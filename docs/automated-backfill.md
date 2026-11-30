@@ -16,10 +16,11 @@ membership or include 10-K/A and 10-Q/A amendments.
 
 Discovery completed for all 500 current issuers and five verified predecessor
 jobs: **9,833 filings**. Every one of them has been attempted. At the database
-check of November 21, 2026, `finance.filing` served 9,706: 9,065 with their
+check of November 30, 2026, `finance.filing` served 9,706: 9,065 with their
 statements and 641 with facts and report text only. The other 127 failed a
-source check and store nothing. The [README](../readme.md#current-status) has
-the breakdown by year, served set and cause.
+source check and store nothing. Nothing has been loaded since November 21.
+The [README](../readme.md#current-status) has the breakdown by year, served
+set and cause.
 
 The saved queue no longer has a `pending` entry. What remains is re-importing
 filings after parser fixes (`--replay`), loading filings with company tagging
@@ -1408,10 +1409,11 @@ retain the archived source bytes for provenance and later replay.
 
 The shared volume started at 20 GiB of gp3 storage and was raised to 50 GiB on
 October 29 and to 70 GiB on November 19, 2026, with storage autoscaling
-disabled throughout. On November 21 the database was 45.2 GiB with 9,706 of
-the queued filings served. A newly loaded filing added about 5 MiB under
-`tables-v3` and about twice that under `tables-v8`; a re-import that stores a
-second set adds to it. This excludes other instance storage such as WAL.
+disabled throughout. On November 30 the database was 45.2 GiB with 9,706 of
+the queued filings served, as on November 21. A newly loaded filing added
+about 5 MiB under `tables-v3` and about twice that under `tables-v8`; a
+re-import that stores a second set adds to it. This excludes other instance
+storage such as WAL.
 Capacity must be tracked before any further load; see the
 [instance settings](aws-deployment.md#current-instance-settings).
 
