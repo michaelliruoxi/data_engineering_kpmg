@@ -91,7 +91,11 @@ def source_heading_sections(document, full_text, anchors):
             matches = []
             for start, body_title, anchor in lines:
                 distance = order[anchor] - order[target]
-                if not 0 <= distance <= 60 or anchor in table.iter():
+                # A fragment can be an empty child inside the rendered heading.
+                # Its outer block precedes it in preorder but is still its owner.
+                owns_target = target in anchor.iterdescendants()
+                if (not (0 <= distance <= 60 or owns_target)
+                        or anchor in table.iter()):
                     continue
                 if _key(body_title) != _key(title):
                     continue
@@ -100,7 +104,9 @@ def source_heading_sections(document, full_text, anchors):
                 continue
             start, body_title, anchor = min(matches, key=lambda value: value[0])
             candidates.append({
-                'section_id': 'source-heading-' + target_id,
+                # One page-level fragment may introduce several TOC headings.
+                # Bind identity to the matched character position as well.
+                'section_id': f'source-heading-{target_id}-at-{start}',
                 'title': body_title, 'original_title': body_title,
                 'section_type': ('mda' if _kind(body_title) == 'unknown' and parent_kind == 'mda'
                                  else _kind(body_title)), 'part': None, 'item': None,
@@ -148,6 +154,8 @@ def source_heading_sections(document, full_text, anchors):
         elif previous['title'] != candidate['title']:
             return []  # conflicting source evidence: do not guess
     result = sorted(by_start.values(), key=lambda value: value['offset_start'])
+    if len({section['section_id'] for section in result}) != len(result):
+        return []  # never return keys that downstream normalization rejects
     if len(result) < 6:
         return []
     if result[0]['offset_start']:

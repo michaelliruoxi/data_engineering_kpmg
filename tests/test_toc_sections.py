@@ -34,6 +34,45 @@ def recover(source):
 
 
 class TocSectionsTest(unittest.TestCase):
+    def test_nested_fragment_inside_heading(self):
+        source = fixture()
+        for i, title in enumerate(TITLES):
+            source = source.replace(f'<div id="s{i}" ></div><h2 >{title}</h2>',
+                                    f'<h2><a id="s{i}"></a>{title}</h2>')
+        doc, text, sections = recover(source)
+        self.assertEqual(len(sections), 7)
+        self.assertEqual([s['title'] for s in sections[1:]], TITLES)
+        for section in sections[1:]:
+            self.assertEqual(doc.xpath(section['source_locator']['xpath'])[0].tag, 'h2')
+            self.assertTrue(text[section['offset_start']:].startswith(section['title']))
+
+    def test_shared_target_has_unique_deterministic_keys(self):
+        source = fixture()
+        for i in range(1, len(TITLES)):
+            source = source.replace(f'href="#s{i}"', 'href="#s0"')
+        _, _, sections = recover(source)
+        self.assertEqual(len(sections), 7)
+        self.assertEqual([s['title'] for s in sections[1:]], TITLES)
+        self.assertEqual(len({s['section_id'] for s in sections}), len(sections))
+        self.assertEqual(sections, recover(source)[2])
+
+    def test_duplicate_toc_row_is_idempotent(self):
+        source = fixture()
+        row = '<tr><td>Business</td><td><a href="#s0">1</a></td></tr>'
+        duplicated = source.replace(row, row + row)
+        sections = recover(duplicated)[2]
+        self.assertEqual(len(sections), 7)
+        self.assertEqual([s['title'] for s in sections[1:]], TITLES)
+        self.assertEqual(len({s['section_id'] for s in sections}), len(sections))
+        self.assertEqual(sections, recover(duplicated)[2])
+
+    def test_unrelated_preceding_heading_is_not_target_owner(self):
+        source = fixture()
+        for i, title in enumerate(TITLES):
+            source = source.replace(f'<div id="s{i}" ></div><h2 >{title}</h2>',
+                                    f'<h2>{title}</h2><div id="s{i}"></div>')
+        self.assertEqual(recover(source)[2], [])
+
     def test_page_only_links_recover_body_not_contents(self):
         doc, text, sections = recover(fixture())
         self.assertEqual(len(sections), 7)
