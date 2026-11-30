@@ -16,11 +16,12 @@ The diagram is a logical reading map. The objects below are SQL views; a databas
 | --- | --- |
 | `finance.company` | One issuer, identified by `company_id` and CIK; name and ticker are display fields. |
 | `finance.filing` | One SEC filing, with its accession and the processing version currently selected for browsing. |
+| `finance.filing_fiscal` | One filing's fiscal year, fiscal period and label (`FY2027Q1`) from its own DEI cover facts, with status and the checks it failed. See [fiscal labels](fiscal-labels.md). |
 | `finance.filing_version` | One recorded processing set, including its family, validation status, coverage, and whether it has an explicit legacy preference. |
 | `finance.income_statement` | One filing's selected version, exact duration, and currency, with revenue, costs, operating income, net income, and diluted EPS columns. |
 | `finance.balance_sheet` | One filing's selected version, exact instant, and currency, with cash, assets, liabilities, equity, and debt components. |
 | `finance.cash_flow_statement` | One filing's selected version, exact duration, and currency, with operating cash flow, cash PP&E purchases, derived free cash flow, and dividends. |
-| `finance.period` | One exact observed instant or duration for supported metrics. Dates are not converted into inferred fiscal quarters. |
+| `finance.period` | One exact observed instant or duration for supported metrics. Dates are not converted into inferred fiscal quarters; a filing's own fiscal label is in `finance.filing_fiscal`. |
 | `finance.metric_definition` | One supported metric's concept mappings, units, period kind, method, and definition. |
 | `finance.metric_value` | One resolved or derived metric, with status, exact period, currency, source `fact_ids`, and `concept_names`. |
 | `finance.metric_evidence` | One candidate source fact mapped to a metric, including eligibility, exclusion reason, original value, unit, dimensions, and citation. |
@@ -101,7 +102,7 @@ Free cash flow is this layer's explicit calculation, not a reported GAAP subtota
 
 An income statement or cash flow row has `period_start`, `period_end`, and `duration_days`. A balance sheet row has its instant in `period_end`. `finance.period.period_kind` distinguishes these cases. `reporting_period_end` describes the filing's focus; it is not a replacement for a fact's own period.
 
-A 10-Q can contain both three-month and nine-month results ending on the same date. Those remain separate rows. Cash flows are often cumulative year to date. Do not join durations solely on their end date, sum overlapping periods, infer an issuer's fiscal year from the calendar year, or derive a stand-alone quarter without an explicit policy. EPS must not be summed across quarters or calculated by subtracting year-to-date EPS.
+A 10-Q can contain both three-month and nine-month results ending on the same date. Those remain separate rows. Cash flows are often cumulative year to date. Do not join durations solely on their end date, sum overlapping periods, infer an issuer's fiscal year from the calendar year, or derive a stand-alone quarter without an explicit policy. For the fiscal year and period a filing reports, join `finance.filing_fiscal` on `filing_id`; it labels the filing, not each fact's period. EPS must not be summed across quarters or calculated by subtracting year-to-date EPS.
 
 ## Example reads
 
