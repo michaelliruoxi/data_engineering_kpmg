@@ -22,7 +22,7 @@ data\raw\sec and skips filings that are not archived yet.
 .EXAMPLE
 # Resume after a stop: go straight to filings not attempted yet, without
 # re-checking the filings already stored or retrying earlier failures.
-.\scripts\start_backfill.ps1 -PendingOnly -MaxDatabaseGiB 40
+.\scripts\start_backfill.ps1 -PendingOnly -MaxDatabaseGiB 55
 #>
 [CmdletBinding()]
 param(

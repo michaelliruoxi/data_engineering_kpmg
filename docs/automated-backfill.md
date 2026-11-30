@@ -12,28 +12,21 @@ explicitly verified predecessor issuers. Original CIKs, accessions, dates, names
 and source URLs remain unchanged. It does not reconstruct historical index
 membership or include 10-K/A and 10-Q/A amendments.
 
-## Acceptance checkpoint — October 13, 2026
+## Status
 
 Discovery completed for all 500 current issuers and five verified predecessor
-jobs: **9,833 filings**. The latest database checkpoint contains **104 filings**,
-with **154,136 facts, 430 statement-table records, 104 full reports, and 19,393
-chunks** under production versions. These counts exclude the preserved
-`manual-example-v1` sample. Table records include retained versioned alternatives;
-they are not a count of distinct statements. There are 141 processing sets across
-the three import profiles, and eight literal source-marker observations.
+jobs: **9,833 filings**. Every one of them has been attempted. At the database
+check of November 21, 2026, `finance.filing` served 9,706: 9,065 with their
+statements and 641 with facts and report text only. The other 127 failed a
+source check and store nothing. The [README](../readme.md#current-status) has
+the breakdown by year, served set and cause.
 
-Microsoft, Apple, segmented statements, five cash-reconciliation filings, Ulta,
-and Dollar General passed committed replay checks. Deliberately failed late
-validation rolled back without changing the scoped stored rows. Migration 007
-passed isolated PostgreSQL checks and preserved all existing business rows when
-applied to the receiving database; reader access to the new objects was verified.
-
-This is a checkpoint, not a completed five-year backfill. At the checkpoint the
-main queue had 89 imports, 154 failures, and 9,590 pending entries; additional
-acceptance imports already existed in the receiving database. Queue and database
-counts differ until those entries are verified under the selected profile.
-Unsupported layouts remain queued for repair. The saved queue and database can
-advance beyond these numbers. Preferred selections have not changed automatically.
+The saved queue no longer has a `pending` entry. What remains is re-importing
+filings after parser fixes (`--replay`), loading filings with company tagging
+errors under `tables-v8` from their own queue, and parser work on the layouts
+still rejected. Queue statuses are scheduling evidence; use the
+[read-only reconciliation](#receiving-database-reconciliation-read-only) for
+counts taken from the database.
 
 ## What the importer does
 
@@ -122,7 +115,7 @@ uv run --locked python scripts/backfill_sec.py --dry-run --limit 10 `
 
 uv run --locked python scripts/backfill_sec.py --ingest `
   --tables-version tables-v3 `
-  --max-database-gib 14 `
+  --max-database-gib 55 `
   --universe data/backfill/2026-10-13/universe.json `
   --state data/backfill/2026-10-13/queue.json `
   --since 2021-10-13 --until 2026-10-13 `
@@ -161,27 +154,28 @@ or blocked filings. Do not retry a blocked SEC request until its cause is resolv
 After a successful dry-run repair pass, `--ingest --validated-only` loads just
 the validated entries, repeating source and database checks before committing.
 It leaves other queued work intact and does not claim the whole backfill is done.
-`--max-database-gib 14` checkpoints before starting another filing once this
-database reaches 14 GiB. This leaves a margin under the observed 20 GiB allocation;
-it measures this database, not instance-wide free storage or WAL. An individual
-filing can take the database beyond the threshold, so choose a margin appropriate
-to the source sizes and monitor instance capacity. Existing sealed receipts can
-still be verified without new artifact writes. The CLI exits 2 with
+`--max-database-gib 55` checkpoints before starting another filing once this
+database reaches 55 GiB. The shared volume is 70 GiB since November 19, 2026,
+and the loads since then ran with this cutoff. It measures this database, not
+instance-wide free storage or WAL; about 4.3 GiB of the volume was in use
+outside the database on November 19. An individual filing can take the
+database beyond the threshold, so choose a margin appropriate to the source
+sizes and monitor instance capacity. Existing sealed receipts can still be
+verified without new artifact writes. The CLI exits 2 with
 `last_run.stopped_reason = 'database_size_limit'` when the limit is reached.
 
-After increasing RDS storage and verifying the live allocation, pass the chosen
-database cutoff to either launcher with `-MaxDatabaseGiB`. Both preflight and
-ingestion use that same value; the default remains 14 GiB. For example, **only
-after confirming at least 50 GiB is allocated**, a cutoff of 40 GiB leaves
-10 GiB for other storage and growth between checks:
+Pass the chosen cutoff to a launcher with `-MaxDatabaseGiB`. Preflight and
+ingestion use that same value. The launchers' default is still 14 GiB, the
+value chosen for the original 20 GiB volume, so pass the cutoff explicitly and
+verify the live allocation first:
 
 ```powershell
 # Read-only preflight; this does not start an import or resize RDS.
-.\scripts\run_backfill.ps1 -CheckOnly -MaxDatabaseGiB 40
+.\scripts\run_backfill.ps1 -CheckOnly -MaxDatabaseGiB 55
 # Resume using the same cutoff after the preflight succeeds.
-.\scripts\run_backfill.ps1 -MaxDatabaseGiB 40
+.\scripts\run_backfill.ps1 -MaxDatabaseGiB 55
 # Alternatively, start the background launcher instead of the foreground run.
-# .\scripts\start_backfill.ps1 -MaxDatabaseGiB 40
+# .\scripts\start_backfill.ps1 -MaxDatabaseGiB 55
 ```
 
 The headroom in this example is not a guarantee against storage exhaustion.
@@ -234,7 +228,7 @@ it to resume after a stop; it cannot be combined with `-RetryFailedOnly` or
 `-ValidatedOnly`, and such a run never reports the whole backfill complete:
 
 ```powershell
-.\scripts\start_backfill.ps1 -PendingOnly -MaxDatabaseGiB 40
+.\scripts\start_backfill.ps1 -PendingOnly -MaxDatabaseGiB 55
 ```
 
 ### Several workers at once
@@ -242,11 +236,14 @@ it to resume after a stop; it cannot be combined with `-RetryFailedOnly` or
 `scripts\start_parallel_backfill.ps1` splits the filings not attempted yet
 into shard queues under `data\backfill\2026-10-13\shards` and starts one
 background `--pending-only` importer per shard, each with its own writer lock
-and its own log pair (`backfill_<timestamp>_queue-NN.*`). Do not use it while
-the shared instance is a `db.t4g.micro`; see the database limit below.
+and its own log pair (`backfill_<timestamp>_queue-NN.*`). On the shared
+`db.t4g.micro`, three workers is the most that has run without harm, and only
+with the memory setting described under the database limit below. The
+October 13 queue has no filing left that was never attempted, so the launcher
+has nothing to split there; it is kept for a later queue.
 
 ```powershell
-.\scripts\start_parallel_backfill.ps1 -Workers 4 -MaxDatabaseGiB 40
+.\scripts\start_parallel_backfill.ps1 -Workers 3 -MaxDatabaseGiB 55
 ```
 
 - Every filing of an issuer goes to the same shard, so two workers never write
@@ -273,12 +270,12 @@ the shared instance is a `db.t4g.micro`; see the database limit below.
 
   Committed filings were intact each time, but the workers hung on their
   connections instead of exiting, so detect a stall by logs going quiet. One
-  worker (`start_backfill.ps1 -PendingOnly`) loads a filing in about 11
-  seconds and lowers the allowance by about 5% per hour. On this instance
-  class, run one worker, read both balances before starting and while it
-  runs, and stop it before either falls below 30%. Use this launcher only
-  after the instance class has been raised, and then watch the logs and both
-  balances for the first 15 minutes.
+  worker (`start_backfill.ps1 -PendingOnly`) loaded a filing in about 11
+  seconds and lowered the allowance by about 5% per hour. The advice that
+  evening was to run one worker on this instance class. It was replaced on
+  November 18 by the memory setting described at the end of this item. Still
+  read both balances before starting and while a load runs, and stop the
+  workers before either falls below 30%.
 
   That rate held only while the indexes fitted in memory. On November 18,
   with the database at 12 GiB, the same single worker used about 0.25% of the
@@ -321,8 +318,42 @@ the shared instance is a `db.t4g.micro`; see the database limit below.
   time. That is about 30 new filings an hour, a fifth of the pace while a
   slice runs. The database volume moved only about 2.5 MiB/s during those
   slices (`ReadThroughput` plus `WriteThroughput`), which does not account
-  for the allowance spent, so most of the cost is disk traffic the volume
-  metrics do not show. It has not been identified.
+  for the allowance spent, so most of the cost was disk traffic the volume
+  metrics do not show.
+
+  That traffic was found the same evening in the operating-system metrics of
+  Performance Insights (`os.diskIO.filesystem.readKbPS`, `os.swap.*`). While
+  a load ran, the host read its own root volume at 30 to 65 MB/s and swapped,
+  against 1 to 2 MB/s on the database volume. The 1 GiB host was short of
+  memory and kept re-reading program files, and those reads count against the
+  instance's disk allowance. The class default for `shared_buffers` is
+  180 MiB. Since November 18 the instance uses the custom parameter group
+  `sec-filings-postgres17` with `shared_buffers` at 5,893 pages (46 MiB),
+  applied with a reboot of under a minute. To undo it, attach
+  `default.postgres17` again and reboot.
+
+  Measured on that setting on November 18 and 19:
+
+  | Workers | New filings loaded in an hour | Notes |
+  | ---: | ---: | --- |
+  | 1 | about 206 | 83 filings in 24 minutes, with downloads; the allowance rose from 34% to 36% while loading |
+  | 2 | 346 | Allowance 99% to 98% over the hour |
+  | 3 | 530, later slices 417 to 572 | Allowance 98% to 94% over the first hour; processor at about half |
+
+  Three workers is the most that has been tried. An automatic `ANALYZE` of
+  the large tables takes the host close to its memory limit for a minute or
+  two at that count. Re-importing stored filings costs more disk traffic per
+  filing than a first import: the re-import batches between slices took the
+  allowance from above 90% to 74% over one morning. One importer re-reading
+  stored filings ran at about 80 filings an hour on November 21 with the
+  allowance at 99%.
+
+  Processor credits are a third limit. The class earns 12 credits an hour and
+  three workers spend about 63. The instance runs in unlimited mode, so it
+  borrows up to 288 surplus credits for free and AWS then bills $0.075 per
+  vCPU-hour. Loading the queue cost about $0.53 this way. Read
+  `CPUSurplusCreditBalance` and `CPUSurplusCreditsCharged` as well as the two
+  disk balances.
 - Stop the single-queue importer first; the launcher refuses to start while the
   main queue is locked. While shard queues exist, `backfill_sec.py` refuses to
   import the main queue directly (`--status` still works).
@@ -1375,11 +1406,14 @@ use a new dated membership snapshot and queue. Database/source identities preven
 duplicate records across queues. Keep the host running for a long backfill, and
 retain the archived source bytes for provenance and later replay.
 
-The October 13 capacity check confirmed 20 GiB of gp3 storage on the existing
-RDS instance with storage autoscaling disabled. The 104-filing database checkpoint
-used about 0.38 GiB; this excludes other instance storage such as WAL. These are
-observed values, not a guarantee that the complete backfill fits. Capacity must
-be tracked as the load advances. No instance settings were changed by the check.
+The shared volume started at 20 GiB of gp3 storage and was raised to 50 GiB on
+October 29 and to 70 GiB on November 19, 2026, with storage autoscaling
+disabled throughout. On November 21 the database was 45.2 GiB with 9,706 of
+the queued filings served. A newly loaded filing added about 5 MiB under
+`tables-v3` and about twice that under `tables-v8`; a re-import that stores a
+second set adds to it. This excludes other instance storage such as WAL.
+Capacity must be tracked before any further load; see the
+[instance settings](aws-deployment.md#current-instance-settings).
 
 ## Receiving-database reconciliation (read-only)
 
@@ -1439,8 +1473,12 @@ status columns beside it. An `--offline` summary reports every filing as
 With no DB access, add `--offline`: database count is null and each queue filing
 is `unverified`, not pending or imported. Exit 2 also marks a failed DB read;
 exception text/connection strings are withheld. These files may contain private
-filing inventory and should remain outside Git. Current live counts have not
-been verified in the 2026-10-29 isolated cloud review.
+filing inventory and should remain outside Git.
+
+The report's `review_required` count is not a count of bad data. It includes
+every text-only filing and every filing the queue marks with a stale receipt,
+and those stay served as stored. To count what readers are served, group
+`finance.filing` by `set_key`.
 
 ## Capacity: database ceiling versus instance free storage
 

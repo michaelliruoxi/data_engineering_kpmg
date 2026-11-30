@@ -1,10 +1,10 @@
 # PostgreSQL database foundation
 
-For migrations 002–005, use the [current README structure graph](../readme.md#database-structure-and-report-sections) and [browsing/selection guide](database-browsing.md). They explain named sections, statement cells, preferred output versions, coverage, and backward compatibility. The foundation diagram below describes the original core tables.
+This guide covers the original core tables (migration 001) and the local Docker setup. For what migrations 002–017 added, use the [README structure diagram](../readme.md#database-structure-and-financial-reads), the [financial browsing guide](database-finance.md), and the [browsing/selection guide](database-browsing.md). They explain named sections, statement cells, processing sets, the `finance` views, coverage, and backward compatibility.
 
 The database stores SEC filing metadata, source provenance, and versioned outputs from teammate loaders. The included Microsoft sample seeds **one company, one filing, and four source documents**. It does not extract or load financial facts, cleaned reports, tables, or chunks.
 
-The shared RDS database additionally contains a separately inserted [manual formatted example](manual-example.md), version `manual-example-v1`. The seed command and local setup described below still load metadata only.
+The shared RDS database is populated by the [automated backfill](automated-backfill.md); the [README](../readme.md#current-status) says what it holds. The seed command and local setup described below load metadata only, and a local database holds nothing of the shared data.
 
 The foundation follows the KPMG database design supplied with the implementation plan. PostgreSQL runs locally in Docker. Python uses synchronous `psycopg`; there is no ORM or HTTP service.
 
@@ -172,7 +172,7 @@ WHERE accession_number = '0001193125-26-191507'
 ORDER BY concept_namespace, concept_name, period_end, instant_date, occurrence_key;
 ```
 
-The catalog counts include all versions loaded for the filing. The fact query returns no rows in a metadata-only database. In shared RDS, add `AND extraction_version = 'manual-example-v1'` immediately after the accession filter in the second query to read the 24 manually prepared example facts. The [manual example queries](manual-example-queries.sql) include this filter and counts scoped to that version. Select the intended extraction version, dimensions, unit, and period before comparing values; these queries do not aggregate overlapping periods.
+The catalog counts include all versions loaded for the filing. The fact query returns no rows in a metadata-only database. In shared RDS it returns the filing's `facts-v1` rows. Select the intended extraction version, dimensions, unit, and period before comparing values; these queries do not aggregate overlapping periods.
 
 SQL loaders should use explicit column lists, stable UUIDs, and a single transaction for related records. The Python helpers also enforce strict same-content idempotency; direct SQL callers must implement equivalent conflict checking instead of using unconditional updates or `ON CONFLICT DO NOTHING` for changed records.
 
@@ -264,4 +264,4 @@ try {
 
 Without `SEC_DB_TEST=1`, live tests are skipped. Skipped tests are not evidence that the live database works.
 
-Teammates own extraction, report cleaning, chunking, and their version labels. Agree on those labels and JSON metadata before bulk loads. AWS RDS setup and the initial schema/metadata import are complete. Confirm any outstanding teammate access separately from deployment. Acquisition of additional filings, embeddings, vector or semantic search, and GraphRAG remain later work. See the [team implementation plan](team-implementation-plan.md) for current ownership and delivery goals.
+The validation above describes the October 5 foundation. Since then the extraction, report cleaning, and chunking modules were integrated, and the shared database was loaded by the [automated backfill](automated-backfill.md) under the version labels listed in the README's [processing profiles](../readme.md#processing-profiles). Use a new version label for any changed output. Embeddings, vector or semantic search, and GraphRAG are not part of this database foundation.

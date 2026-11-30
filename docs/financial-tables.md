@@ -1,5 +1,7 @@
 # Financial tables handoff — tables-v1
 
+This page describes the first table contract, `tables-v1`, as handed off on October 12, 2026. The same extractor serves the later profiles; what `tables-v2` to `tables-v8` add is described in the [automated backfill guide](automated-backfill.md#versioned-statements-and-shared-filings) and the [profile upgrade guide](reviewed-layout-upgrade.md).
+
 This module extracts the three complete primary statements in the supplied Microsoft 10-Q (`0001193125-26-191507`). It preserves the original physical grid and produces a readable projection. It does not extract all note tables or replace Bryce's financial-facts module.
 
 ## Run offline
@@ -13,8 +15,8 @@ uv run --locked python -m unittest discover -s tests -v
 ```
 
 If editable imports are unavailable on macOS, use `PYTHONPATH="$PWD/src"`
-before `uv run --locked`. See [the October 12 verification](financial-tables-verification.md)
-for the measured import failure and the explicit local PostgreSQL acceptance command.
+before `uv run --locked`. `scripts/run_tables_postgres_tests.py` runs the
+PostgreSQL component tests against a local database.
 
 The CLI verifies manifest sizes and hashes before parsing. It needs no credentials or SEC requests. JSON and TSV exports are evidence for review; their UUIDs 1/2/3 are explicitly placeholders and must never be imported. The integrated runner calls `extract_tables()` with actual metadata UUIDs.
 
@@ -81,4 +83,4 @@ Live PostgreSQL tests are opt-in and are not established by offline success. The
 The October 12 follow-up now establishes real PostgreSQL **component** loading,
 replay, conflicts, scope rejection, and rollback using the actual facts/table parsers.
 It does not establish full report/chunk processing, Sally's independent review,
-or shared deployment. Details and repeatable commands are in the verification document.
+or shared deployment. Repeat it with `scripts/run_tables_postgres_tests.py`.
