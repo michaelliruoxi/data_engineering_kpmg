@@ -76,9 +76,14 @@ WHERE served.processing_family = 'legacy'
 ROLLBACK;
 ```
 
-The shared-database count has not been run: its connection configuration was
-unavailable. The behavior above is the implementation decision for owner
-confirmation before migration; no shared migration or serving change has run.
+Migrations 011–017 were applied to the shared database on November 12, 2026,
+with the behavior above. A rehearsal on a restored copy of the shared database
+had predicted two reader effects of 011–015: 127 chunks of the unvalidated
+NetApp filing `0000950170-24-023115` leave `sec.chunk_citations` and remain in
+`sec.chunk_citations_history`, and three `finance.income_statement` cells print
+11.80 as 11.8. Migration 016 added five rows to `sec.section_types`, and 017
+added the two tables for company tagging errors and two columns to
+`sec.source_fact_catalog` and `sec.analysis_ready_facts`.
 
 ## Ingestion and acceptance
 
@@ -104,9 +109,46 @@ assert complete SEC discovery. Legacy stale receipts are retained for explicit
 migration, while pending work can continue. Re-acquiring a manifest with the
 same stable source membership does not overwrite its first acquisition receipt.
 
-Follow the validation, publication and rollback steps in
-[the corrected-section runbook](corrected-section-upgrade.md) using the returned
-V6 processing-set UUID. V6 remains unpublished until explicitly selected. Inspect
+Validate, publish and withdraw a single filing with
+`scripts/review_section_upgrade.py`, using the returned processing-set UUID.
+The batch commands in the [rollout sequence](#rollout-sequence) run the same
+steps for every filing of a queue.
+
+```sh
+uv run --locked python scripts/review_section_upgrade.py inventory \
+  --accession ACCESSION --env-file .env.aws --database sec_filings \
+  --output data/section-upgrade/before.json
+
+uv run --locked python scripts/review_section_upgrade.py validate \
+  --accession ACCESSION --processing-set-id SET_UUID \
+  --data-root . --env-file .env.aws --database sec_filings \
+  --output data/section-upgrade/accepted.json
+
+uv run --locked python scripts/review_section_upgrade.py publish \
+  --accession ACCESSION --processing-set-id SET_UUID \
+  --expected-family source --expected-set-id PREVIOUS_SET_UUID \
+  --data-root . --env-file .env.aws --database sec_filings \
+  --output data/section-upgrade/published.json
+
+uv run --locked python scripts/review_section_upgrade.py rollback \
+  --accession ACCESSION --processing-set-id SET_UUID \
+  --env-file .env.aws --database sec_filings \
+  --output data/section-upgrade/rollback.json
+```
+
+`inventory` and `validate` are read-only. `inventory` records the selection the
+filing is served from now. `validate` checks the stored set against the
+original source: hashes and lengths, a fresh report reconstruction, the
+expected Part and Item keys, exact chunk slices, and the table, cell, fact and
+section relationships. `publish` repeats that validation and requires the
+selection `inventory` recorded: `--expected-family legacy` or `source` with its
+UUID, or `none` without one for a filing that serves nothing. A changed
+selection stops publication. `rollback` restores the prior preference and
+verifies the exact prior served family and UUID; if that fallback changed
+meanwhile, it leaves the current selection intact. Publication history is
+retained.
+
+A set of `tables-v5` or later remains unpublished until explicitly selected. Inspect
 `finance.processing_revision` alongside `finance.filing` to see the actual served
 set and recorded parser revisions. Publication does not refresh external
 retrieval indexes; rebuild and verify those consumers separately.
@@ -220,8 +262,12 @@ publication and rollback evidence has been reviewed.
 Verification limits: the batch command is tested against the real review
 command with only the database layer replaced. The inventory's SQL statements
 are executed only by the hosted workflow's PostgreSQL tests in
-`tests/test_upgrade_readiness.py`; check that run for the revision in use. None
-of these commands has run against the shared database.
+`tests/test_upgrade_readiness.py`; check that run for the revision in use.
+
+The plan and publish steps have since run against the shared database: for the
+233 shortlist filings on November 12, 2026, and in eleven batches for 219
+filings of other companies between November 18 and 20. The local evidence
+folders hold no rollback, so step 7 has not been used there.
 
 
 ## Parser receipts and unchanged storage labels
@@ -491,7 +537,9 @@ error. Qualcomm's 10-K for fiscal 2024 (`0000804328-24-000075`) heads two income
 statement columns with a date alone, "September 24,2023" and "September 25,2022",
 under a "Year Ended" caption that spans only the first column. Read as dates,
 they made all 48 fiscal-year amounts of 2023 and 2022 contradict their column.
-That filing no longer validates under V8.
+That filing no longer validates under V8. The set stored before the check is
+still published in the shared database; withdrawing it is listed among the
+README's [known gaps](../readme.md#known-gaps).
 
 A column's period is established from its printed header and the fiscal calendar
 as before, with two additions that only V8 makes: all but one or two tags agree
@@ -583,9 +631,11 @@ Edison with two, the first real uses of
 `instant_context_under_duration_header`. Loaded and published into an empty
 local database at 001-017, both are served as `automated-v8`, `passed`; the
 three finance statement views return Clorox's values for every period, and the
-five flagged facts are absent from `sec.analysis_ready_facts`. The shared
-database needs the original October 13 files; the steps are in
-[review-required-reload-windows.md](review-required-reload-windows.md).
+five flagged facts are absent from `sec.analysis_ready_facts`. Both filings
+were then loaded into the shared database from the original October 13 files,
+through the `tables-v8` queue described in the
+[README](../readme.md#loading-and-re-importing), and published on November 18,
+2026.
 
 ## Operational status and evidence outcomes
 

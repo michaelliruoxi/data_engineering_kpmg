@@ -8,21 +8,53 @@ can browse the same data in DBeaver or query it directly from Python.
 
 ## Current status
 
-Checked against the shared database on the evening of November 17, 2026, in a
-read-only session. The run that downloads and loads the remaining filings was
-in progress at the time, so the database has advanced since.
+Last checked against the shared database on November 21, 2026, at 6:26 p.m.
+Eastern. Loading has been paused since then, and the loader's local records
+show no run after that time.
 
 | Area | Where it stands |
 | --- | --- |
-| Five-year S&P 500 backfill | In progress, not complete. Of the 9,833 in-scope filings, 1,338 are loaded and 8,495 are not: 8,471 had not been processed yet and 24 failed. The shared database holds 1,371 filings in total, including 33 shortlist filings dated before the window. |
-| Coverage by filing year | 2026 is 78% loaded (1,168 of 1,498 filings). Each of 2021–2025 is about 2% loaded, which is the shortlist companies only. The run works from the newest filings back. |
-| [Ten-company shortlist](#ten-company-shortlist) | Loaded and published on November 12, 2026. All 233 filings from 2021–2026 are served under the newest processing profile, `flagged-layout-v8`. Eight of them carry recorded company tagging errors. |
-| Shared database schema | Migrations 001–017 are applied. None is pending. |
-| What readers are served | The 233 shortlist filings under `automated-v8`. The other 1,138 filings are on the earlier import profiles: 612 on `filing-import-v3`, 518 on `filing-import-v3-text` (facts and report text only, because the statement tables could not be extracted reliably) and 8 on `filing-import-v4`. |
+| Five-year S&P 500 backfill | Every in-scope filing has been attempted. Of the 9,833 filings, `finance.filing` serves 9,706 (98.7%): 9,065 with their statements and 641 with facts and report text only. The other 127 are not in the database. |
+| Coverage by filing year | Between 98.4% and 99.2% of each year's filings are served, and 90% to 94% have their statements. See [coverage by filing year](#coverage-by-filing-year). |
+| Filings without statements | 641 filings are served as `filing-import-v3-text`: facts, report text, sections, and chunks, but no statement tables, because the tables could not be extracted reliably. The reason is stored with each filing. |
+| Filings not loaded | 127 filings from 37 companies failed a source check and store nothing. Citigroup is the only company with no filing served. See [filings not loaded](#filings-not-loaded). |
+| [Ten-company shortlist](#ten-company-shortlist) | All 233 filings from 2021–2026 have been served under the newest processing profile, `flagged-layout-v8`, since November 12, 2026. |
+| What readers are served | Of the 9,706 served filings, 8,640 are on `filing-import-v3`, 419 on `automated-v8`, 6 on `filing-import-v4`, and 641 on `filing-import-v3-text`. The `automated-v8` filings are 200 shortlist filings and 219 filings from 75 other companies that pass only under that profile. The database also holds the 33 shortlist filings dated before the backfill window. |
+| Shared database | Migrations 001–017 are applied (ledger read on November 17), and the repository holds no later migration. The database was 45.2 GiB on a 70 GiB volume. |
+| Known gaps | Reports filed jointly by a parent and its subsidiaries are listed under a subsidiary, and one Qualcomm report is served with wrongly flagged amounts. See [known gaps](#known-gaps). |
+| Work not finished | 65 filings that a parser change merged on November 21 can now read with their statements have not been re-imported yet. The 641 filings without statements and the 127 not loaded need further parser work. |
 
-The scope below describes the intended dataset, not what is loaded today; query
-`filing_overview` or use the [run-status commands](docs/automated-backfill.md)
-for current progress.
+Do not read these figures as a finished backfill. They say what is served, what
+is served without statements, and what is missing. For live counts, query
+`finance.filing` or use the [run-status commands](docs/automated-backfill.md#receiving-database-reconciliation-read-only).
+
+### Coverage by filing year
+
+| Filing year | In scope | With statements | Text only | Not loaded |
+| --- | ---: | ---: | ---: | ---: |
+| 2021, from October 13 | 475 | 428 | 43 | 4 |
+| 2022 | 1,942 | 1,748 | 166 | 28 |
+| 2023 | 1,953 | 1,785 | 141 | 27 |
+| 2024 | 1,971 | 1,842 | 108 | 21 |
+| 2025 | 1,994 | 1,852 | 111 | 31 |
+| 2026, to October 13 | 1,498 | 1,410 | 72 | 16 |
+| **Total** | **9,833** | **9,065** | **641** | **127** |
+
+By form, 2,177 of the 2,456 annual reports and 6,888 of the 7,377 quarterly
+reports have their statements. The split by year and form comes from the
+loader's records, whose totals equal the November 21 database check.
+
+### Filings not loaded
+
+The 127 missing filings failed a check that the loader does not relax, so
+nothing of them is stored, not even their text.
+
+| Filings | Cause | Mostly |
+| ---: | --- | --- |
+| 62 | A printed number is tagged only in part, so the page and the XBRL value cannot be compared | PNC (15), Regions (14), Church & Dwight (6), Dominion Energy (6) |
+| 48 | The XBRL facts cannot be matched one for one to the inline tags, usually because the statements are in an exhibit | Citigroup (20), IBM (5), Progressive (5), BNY Mellon (5) |
+| 10 | The registrant of a combined filing cannot be identified unambiguously | Public Service Enterprise Group (5), Host Hotels (5) |
+| 7 | Single cases, such as malformed XML or a period that contradicts the filing | Public Service Enterprise Group (2), Allegion, GE HealthCare, PPL, PulteGroup, Wells Fargo |
 
 ## Dataset scope
 
@@ -56,6 +88,12 @@ for investigation. Runs reuse unchanged imports for the selected version and
 database. Scheduled refreshes require a separately configured scheduler; a
 single batch invocation is not a recurring job.
 
+A filing whose statement tables cannot be extracted reliably is still loaded
+with its facts, report text, sections, and chunks, as `filing-import-v3-text`,
+and the reason is stored with it. After a parser repair, such filings are read
+again from the archived sources. One that passes is stored as a separate
+`filing-import-v3` set with its statements.
+
 Source documents remain in the ingest machine's archive. The database stores
 their provenance and extracted content; connecting to RDS does not download the
 original HTML/XML files to your computer.
@@ -71,9 +109,8 @@ publication can be rolled back.
 
 The team's shortlist is **AAPL, CASY, MCK, MDT, MSFT, MU, NKE, NTAP, PH, and
 TTWO**: original 10-K and 10-Q reports filed from January 1, 2021. The
-October 29, 2026 snapshot holds 233 filings, 59 annual and 174 quarterly. Work
-since late October has concentrated on getting every one of them through
-validation.
+October 29, 2026 snapshot holds 233 filings, 59 annual and 174 quarterly. Every
+one of them has passed validation and is served.
 
 | Check | Result | Details |
 | --- | --- | --- |
@@ -112,10 +149,10 @@ One follow-up remains for anyone who keeps a retrieval index. The report,
 section, and chunk IDs of these filings changed, so rebuild any index built
 before November 12.
 
-The [Windows load runbook](docs/shortlist-reviewed-load-windows.md) describes
-the load procedure and how to withdraw a publication. Acquisition of the source
-archives, including Exhibit 21 documents for annual reports, is covered in the
-[shortlist acquisition guide](docs/shortlist-acquisition.md).
+The [rollout sequence](docs/reviewed-layout-upgrade.md#rollout-sequence)
+describes the load procedure and how to withdraw a publication. Acquisition of
+the source archives, including Exhibit 21 documents for annual reports, is
+covered in the [shortlist acquisition guide](docs/shortlist-acquisition.md).
 
 ## Database structure and financial reads
 
@@ -160,8 +197,9 @@ WHERE ticker = 'MSFT'
 ORDER BY filing_date DESC, period_end DESC, period_start DESC;
 ```
 
-The browsing version uses an explicit legacy preference when present, otherwise
-the newest source-family version, otherwise a passed legacy version with facts.
+The browsing version is a published `tables-v5` or later set when one exists,
+otherwise an explicit legacy preference, otherwise the newest `tables-v4`
+source-family version, otherwise the newest passed legacy version with facts.
 `selection_reason`, status, coverage, and IDs expose that choice; no original
 processing preference is changed. Current views can change after new imports.
 
@@ -172,29 +210,47 @@ and [source browsing queries](docs/database-browsing-queries.sql). Legacy
 preferred catalogs remain available and still require an explicit selection;
 the `finance` views can be used when those catalogs are empty.
 
-### What changed for readers on November 12, 2026
+### What each served set means
 
-Migrations 011–017 and the shortlist publication changed what the ten shortlist
-companies' filings return. Other companies' filings read as before.
+`finance.filing` shows the set a filing is served from in `set_key`, and why in
+`selection_reason`. Record the set key with any saved analysis.
 
-- **Served version.** For the 233 shortlist filings, `finance.filing` shows
-  `set_key` `automated-v8` and `selection_reason`
-  `explicit_corrected_preference`. `finance.processing_revision` shows the
-  profile and parser revisions each set recorded.
-- **Source analysis views.** `sec.analysis_ready_facts` and
-  `sec.analysis_ready_statement_cells` return only the served set. To read an
-  older version, select its `processing_set_id` in `sec.source_fact_catalog` or
-  `sec.source_statement_cells`.
-- **New report and chunk IDs.** The shortlist filings have new report, section,
-  and chunk IDs, so rebuild any retrieval index built on the old ones. Earlier
+| `set_key` | Filings | What you get |
+| --- | ---: | --- |
+| `filing-import-v3` | 8,640 | Facts, the three primary statements, report text, sections, and chunks |
+| `automated-v8` | 419 in scope, 452 in all | The same content under `flagged-layout-v8`, for the shortlist and for filings that contain a company tagging error. `selection_reason` is `explicit_corrected_preference`. |
+| `filing-import-v4` | 6 | The same content from the October 13 `tables-v4` load |
+| `filing-import-v3-text` | 641 | Facts, report text, sections, and chunks, but no statements. `filing_overview.configuration->'tables_unavailable'` gives the reason. |
+
+Three things changed for readers during November 2026:
+
+- **A filing's served set can change.** A filing first stored as
+  `filing-import-v3-text` gains a second set, `filing-import-v3`, when a later
+  reading of its archived source passes. `finance.filing` serves the newest
+  passed set, so it moves to the new one unless an explicit preference pins the
+  older set. Earlier sets stay stored and can be selected explicitly.
+- **Filings published under `automated-v8` have new report, section, and chunk
+  IDs.** That is the 233 shortlist filings, published on November 12, and 219
+  filings from 75 other companies, published between November 18 and 20.
+  Rebuild any retrieval index that was built on their earlier IDs. The earlier
   versions remain in `sec.chunk_citations_history`.
-- **Flagged cells.** 33 statement cells have `resolution_status`
-  `source_defect`: printed text but no linked fact. Look up the reason in
-  `sec.source_tagging_defects`.
+- **Company tagging errors are flagged, not repaired.** In an `automated-v8`
+  set, a statement cell whose XBRL tag contradicts the printed page has
+  `resolution_status` `source_defect`: printed text but no linked fact.
+  `sec.source_tagging_defects` gives the reason, and the flagged facts are left
+  out of `sec.analysis_ready_facts`, `sec.analysis_ready_statement_cells`, and
+  `finance.metric_evidence`.
 
-The reader role, `sec_reader`, can select from every view and table named here. See
+`sec.analysis_ready_facts` and `sec.analysis_ready_statement_cells` return only
+the served set. To read an older version, select its `processing_set_id` in
+`sec.source_fact_catalog` or `sec.source_statement_cells`.
+`finance.processing_revision` shows the profile and parser revisions each set
+recorded. The reader role, `sec_reader`, can select from every view and table
+named here. See
 [reader behavior after the upgrade](docs/reviewed-layout-upgrade.md#reader-behavior-and-pre-migration-inventory)
-for the full selection rules.
+for the full selection rules, and the
+[layout rules](docs/automated-backfill.md#layouts-accepted-on-corroboration) for
+the statement layouts `filing-import-v3` reads.
 
 ### Company tickers and data interpretation
 
@@ -211,6 +267,50 @@ Missing values are not zero. Untagged dashes and source discrepancies retain
 their evidence and review status. Section names are detected labels unless
 their validation status says otherwise. A completed backfill does not make all
 figures comparable or every section label independently verified.
+
+### Known gaps
+
+#### Combined filings
+
+Some companies file one report together with their subsidiaries. Duke Energy,
+Southern Company, NextEra Energy, Exelon, Dow, and Simon Property Group are
+examples. The database stores such a report once, under the company whose SEC
+archive folder holds it, and that is often a subsidiary. `finance.filing` then
+lists the report under the subsidiary's name and CIK, with no ticker, although
+the statements stored are the parent's consolidated statements. Duke Energy's
+reports appear under Duke Energy Progress, Southern Company's under Alabama
+Power, and NextEra Energy's under Florida Power & Light.
+
+The loader's records show 493 served filings listed under a company other than
+the index member. This count was not taken from the database. For 25 index
+members, mostly utilities, that is every filing served, so their own CIK and
+ticker return nothing. CenterPoint Energy has 19 of its 20 filings listed that
+way, Williams 7, and FirstEnergy 6. This is not fixed yet. Until it is, find
+these reports by accession number or by the subsidiary's name. For a filing
+loaded with its statements, `sec.issuer_filing_history` also links the parent:
+
+```sql
+SELECT original_cik, company_name_as_filed, accession_number, form, filing_date
+FROM sec.issuer_filing_history
+WHERE current_cik = '0001326160'  -- Duke Energy
+  AND relationship = 'co_registrant'
+ORDER BY filing_date DESC;
+```
+
+A parent whose combined filings are all stored as text only has no such rows.
+
+#### One Qualcomm report with wrongly flagged amounts
+
+Qualcomm's annual report for fiscal 2024, accession `0000804328-24-000075`, is
+served from an `automated-v8` set that misreads two income statement column
+headers. It records 48 correctly tagged fiscal-year amounts as tagging errors,
+so those amounts are left out of the analysis-ready views and
+`finance.metric_evidence` for that filing. The printed text of the cells is
+intact. Withdrawing
+the set is a write to the shared database and has not been done. A scan of
+every `automated-v8` set stored on November 19 found no second case, later
+batches were checked column by column before they were loaded, and a guard
+merged that day keeps the reading from being accepted again.
 
 ## Choose how to connect
 
@@ -298,18 +398,15 @@ These column names may be unfamiliar:
 | `accession_number` | The report's unique reference number |
 | `source_document_count` | How many original source files are recorded for that report |
 
-**What you should see:** annual and quarterly filings loaded so far for the
-company universe and filing window above; the backfill adds more as it runs.
-Filter by CIK or ticker, then sort by filing date. The catalog counts include
-all stored extraction versions; use a processing set for analysis of a single
-version.
+**What you should see:** the annual and quarterly filings loaded for the
+company universe and filing window above. Filter by CIK or ticker, then sort by
+filing date. The catalog counts include all stored extraction versions; use a
+processing set for analysis of a single version. A company that files together
+with its subsidiaries may be listed under one of them; see
+[combined filings](#combined-filings).
 
-The small `manual-example-v1` Microsoft rows were removed from the shared
-database on October 13, 2026. The same Microsoft filing remains available
-through its pipeline processing set, and the [example guide](docs/manual-example.md)
-still explains how to read values and trace sources. A local development
-database contains only what you have loaded into it; creating it does not copy
-the shared AWS data.
+A local development database contains only what you have loaded into it;
+creating it does not copy the shared AWS data.
 
 The next time you want to use the database, open DBeaver, connect to the saved connection, and open **filing_catalog → Data** again.
 
@@ -357,12 +454,7 @@ Columns ending in **`_id`** connect related records. For example, a filing's **c
 4. Open **source_documents → Data** and filter by the filing ID. **source_url** points to each original SEC document.
 5. Use **fact_provenance** for values and sources, **chunk_citations** for text and citations, or **financial_tables.readable_text** for statements. Apply the filing and processing-version filters from step 3.
 
-The [six manual-example queries](docs/manual-example-queries.sql) select the
-removed `manual-example-v1` rows, so on the shared database they return the
-filing without sample rows. Use them only with a local database where you
-loaded that example.
-
-When reading a financial figure, keep its **unit and period** beside it. For example, a value stored in dollars differs from a statement displayed in millions, and a three-month amount differs from a nine-month amount even when they end on the same date. The [example guide](docs/manual-example.md#read-the-values-correctly) explains both cases. If you see **Permission denied**, ask the administrator for access to the specific table or view.
+When reading a financial figure, keep its **unit and period** beside it. `numeric_value` is stored in the fact's own unit, so a plain USD fact is in dollars even when the statement prints millions: Microsoft's revenue for January–March 2026 is stored as 82,886,000,000 and printed as 82,886. A three-month amount differs from a nine-month amount even when both end on the same date, and a balance-sheet amount is measured on `instant_date`, not over a period. Parentheses in statement text mean a negative amount, and NULL is not zero. If you see **Permission denied**, ask the administrator for access to the specific table or view.
 
 ### A6. Understand the tabs and refresh the data
 
@@ -555,8 +647,7 @@ Financial values arrive as Python `Decimal` values to preserve precision. The
 same end date can have quarterly, year-to-date, and annual durations; check
 `period_start` before comparing or combining values. Keep units, dimensions, and
 sources beside each amount. Different concepts or dimensions should not be added
-together automatically. Missing values are not zero. See
-[how to read financial values](docs/manual-example.md#read-the-values-correctly).
+together automatically. Missing values are not zero.
 
 For a local CSV, append this to the same script:
 
@@ -612,7 +703,8 @@ For occasional manual work, a DBeaver CSV export may be enough. For a repeatable
 | You cannot find **sec** or **filing_catalog** | Check that you opened `sec_filings`, then **Schemas → sec → Views**. Ask the administrator if it is missing. |
 | The new tables or views are missing in DBeaver | Refresh **Schemas → sec**, then its **Tables** and **Views** folders. Ask the administrator to check this database's migration ledger; local and shared databases are separate instances. |
 | Preferred catalogs contain no rows | Check `filing_overview.set_key`. NULL means no preferred processing set is selected yet; ask the administrator to run `sec-db prefer-validated`. Meanwhile, browse all versions through `fact_provenance`, `chunk_citations`, and `financial_tables`, using explicit filing/source/version filters. |
-| A filing has sections and facts but no statements | Its set is `filing-import-v3-text`: the statement tables could not be extracted reliably, so only facts and text were loaded. `filing_overview.configuration->'tables_unavailable'` gives the reason. |
+| A filing has sections and facts but no statements | Its set is `filing-import-v3-text`: the statement tables could not be extracted reliably, so only facts and text were loaded. `filing_overview.configuration->'tables_unavailable'` gives the reason. Such filings are read again after parser fixes, so statements may appear later under a `filing-import-v3` set. |
+| A company such as Duke Energy or Southern Company shows no filings | Its reports are filed together with subsidiaries and are listed under one of them. See [combined filings](#combined-filings). |
 | A company's ticker is NULL | Its profile may need a ticker refresh, or the issuer may have no current SEC mapping. Check the CIK and the [ticker guide](docs/company-tickers.md); do not infer a parent or successor ticker. |
 | Other views contain no rows | Press **F5**, clear old filters, and confirm the shared RDS connection. Check the requested filing and processing set. A local database is not automatically synchronized with AWS. |
 
@@ -620,7 +712,8 @@ When asking for help, include the error message and which step you reached. Keep
 
 ## For developers and administrators
 
-On the ingest machine, use the saved queue to check the initial backfill:
+On the ingest machine, the saved queue shows what the loader recorded for each
+filing:
 
 ```powershell
 uv run --locked python scripts/backfill_sec.py --status --universe data/backfill/2026-10-13/universe.json --state data/backfill/2026-10-13/queue.json --since 2021-10-13 --until 2026-10-13
@@ -633,16 +726,63 @@ in-scope accession is accounted for at the intended destination and processing
 version; a successful small batch or one passing parser check does not establish
 that condition. Review-required records retain their explicit quality flags.
 
+For counts reconciled against the database, use the read-only
+`scripts/report_backfill_status.py`, described under
+[receiving-database reconciliation](docs/automated-backfill.md#receiving-database-reconciliation-read-only).
+Its `review_required` count is not a count of bad data. It includes every
+text-only filing and every filing the queue marks as read by an earlier parser
+revision, and those stay served as stored.
+
+### Loading and re-importing
+
+The October 13 queue has no filing left that was never attempted. Further
+loading is one of three things:
+
+- **Re-import after a parser fix.** A filing stored as text only is not retried
+  automatically. Read it again from the archived sources with `--replay`, as
+  described under
+  [when statement tables fail](docs/automated-backfill.md#when-statement-tables-fail).
+  A filing that passes is stored as a separate `filing-import-v3` set.
+- **Load under `tables-v8`.** A filing that fails `tables-v3` only because of a
+  company tagging error is loaded from a separate queue,
+  `data\backfill\2026-11-18-flagged-v8\queue.json`, and then published with
+  `scripts/publish_reviewed_queue.py`. 219 filings have been published from
+  that queue. Before publishing, look at the flagged cells of each statement
+  column. A column with more than two flagged cells usually means a misread
+  header, as in the [Qualcomm report](#one-qualcomm-report-with-wrongly-flagged-amounts).
+- **A new filing window.** Filings submitted after October 13, 2026 need a new
+  dated membership snapshot and a new queue.
+
+The shared database is a `db.t4g.micro` instance, and it limits the pace, not
+the ingest machine or the SEC. Since November 18 it runs with `shared_buffers`
+at 46 MiB, and on that setting three workers loaded about 530 filings an hour.
+Three is the most that has been tried. The volume is 70 GiB and the loads ran
+with `-MaxDatabaseGiB 55`. Watch CloudWatch `EBSByteBalance%` and
+`EBSIOBalance%` while a load runs, and stop the workers before either runs low.
+A stalled database does not make the workers exit, so a log that goes quiet is
+the sign. The instance also borrows CPU credits under load, and AWS bills for
+them once the free surplus is used up. See
+[several workers at once](docs/automated-backfill.md#several-workers-at-once)
+and the [instance settings](docs/aws-deployment.md#current-instance-settings).
+
 To make loaded filings appear in the preferred browsing views, select each
 filing's best passed set. Filings that already have a preferred set keep it;
 `--dry-run` only counts the selections:
 
 ```powershell
-uv run --locked sec-db --env-file .env.aws prefer-validated --set-key filing-import-v3 --set-key filing-import-v3-text
+uv run --locked sec-db --env-file .env.aws prefer-validated --set-key filing-import-v3
 ```
 
-Repeat it after import batches. Running it while the backfill is active is safe:
-each filing is selected in its own short transaction.
+Because an existing choice is kept, a filing selected while it was text only
+stays on that set after a later reading stores its statements, and
+`finance.filing` keeps serving the text-only set. For that reason the command
+above leaves `filing-import-v3-text` out. At the November 19 check no filing
+had an explicit choice of a text-only set. To move a pinned filing to its new
+set:
+
+```powershell
+uv run --locked sec-db --env-file .env.aws prefer-processing-set --filing-id FILING_UUID --set-id NEW_SET_UUID
+```
 
 ### Processing profiles
 
@@ -660,12 +800,19 @@ uses `facts-v1`. Use one profile for a whole queue.
 | `audited-layout-v7` | `tables-v7` | `report-v4` / `paragraph-v2` | 001–016 | 227, 225 publishable |
 | `flagged-layout-v8` | `tables-v8` | `report-v4` / `paragraph-v2` | 001–017 | 233 |
 
-The S&P 500 backfill launchers (`run_backfill.ps1`, `start_backfill.ps1`) and
-the default preflight still cover only the October 13 `tables-v3` queue. For
-another profile or queue, pass `--tables-version`, `--state`, `--universe`,
-`--since`, and `--until` explicitly. The
-[profile upgrade guide](docs/reviewed-layout-upgrade.md) describes what each
-profile changes and the rollout sequence.
+The S&P 500 backfill launchers (`run_backfill.ps1`, `start_backfill.ps1`,
+`start_parallel_backfill.ps1`) and the default preflight still cover only the
+October 13 `tables-v3` queue. For another profile or queue, pass
+`--tables-version`, `--state`, `--universe`, `--since`, and `--until`
+explicitly. The [profile upgrade guide](docs/reviewed-layout-upgrade.md)
+describes what each profile changes and the rollout sequence.
+
+Since November 18, `tables-v3` also accepts a set of statement layouts when the
+printed page and the filing's XBRL tags corroborate each other. `tables-v4` to
+`tables-v7` produce what they produced before. `tables-v8` uses these readings
+only for a filing its own reading rejects, and marks each table read that way.
+See
+[layouts accepted on corroboration](docs/automated-backfill.md#layouts-accepted-on-corroboration).
 
 Three rules apply to any upgrade of a populated database:
 
@@ -693,18 +840,15 @@ Using the database:
 - [Financial browsing views, definitions, and example queries](docs/database-finance.md)
 - [Report sections, processing sets, and database browsing](docs/database-browsing.md)
 - [SQL browsing examples](docs/database-browsing-queries.sql)
-- [Reading values and tracing sources, with the retired manual example](docs/manual-example.md)
 - [Company ticker refresh and existing-record updates](docs/company-tickers.md)
 - [Python access, SQL examples, and project commands](docs/developer-usage.md)
 - [GitHub tutorial: personal branches, commits, and pull requests to main](docs/github-tutorial.md)
 
 Ingestion, upgrades, and operations:
 
-- [Automated discovery, import, resumption, and current run status](docs/automated-backfill.md)
+- [Automated discovery, import, resumption, statement layouts, and status reports](docs/automated-backfill.md)
 - [Shortlist acquisition and Exhibit 21](docs/shortlist-acquisition.md)
 - [Profile upgrade: V6, V7, and V8, reader behavior, and rollout sequence](docs/reviewed-layout-upgrade.md)
-- [Windows runbook for the shortlist load and publication](docs/shortlist-reviewed-load-windows.md)
-- [Earlier corrected-section upgrade (V5)](docs/corrected-section-upgrade.md)
 - [Database structure and local setup](docs/database.md)
 - [AWS deployment and maintenance](docs/aws-deployment.md)
 
@@ -723,11 +867,6 @@ Validation evidence:
 - [Fact coverage of the 233 shortlist filings](docs/validation/fact-coverage-2021-2026.md)
 - [Historical table relationship validation, candidate scope and source requirements](docs/historical-table-validation.md)
 - [NetApp source-tagging review](docs/ntap-source-review.md)
-- [Independent review findings and fixes, November 10, 2026](docs/independent-review-fixes-2026-11-10.md)
-
-Planning:
-
-- [Team implementation plan](docs/team-implementation-plan.md)
 
 This is a QMSS practicum project using public SEC filings. Source provenance,
 version selection, and validation evidence remain attached to the extracted

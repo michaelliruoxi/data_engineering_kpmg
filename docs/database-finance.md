@@ -35,9 +35,9 @@ The three standardized statement views are selected metrics, not complete reprod
 
 `finance.filing` chooses a browsing version without writing a preference:
 
-1. Use an explicitly preferred legacy processing set, when one exists.
-2. Otherwise, use a source-family processing set, preferring a fact-bearing set and then the newest recorded set. A version requiring review remains visible.
-3. Otherwise, use a passed legacy set, preferring one with facts and then the newest recorded set.
+1. Use an explicitly chosen set, when one exists: a published source-family set (`explicit_corrected_preference`) or, failing that, a preferred legacy set (`explicit_legacy_preference`). Since migration 011, a `tables-v5` or later set is served only this way, after publication.
+2. Otherwise, use a `tables-v4` source-family set, preferring a fact-bearing set and then the newest recorded set (`newest_source_version`). A version requiring review remains visible.
+3. Otherwise, use a passed legacy set, preferring one with facts and then the newest recorded set (`newest_passed_legacy_version`). This is how a filing first stored as `filing-import-v3-text` moves to its later `filing-import-v3` set.
 
 `selection_reason`, `processing_family`, `processing_set_id`, `validation_status`, and `coverage` make this choice inspectable. Tied timestamps are resolved deterministically by processing-set ID. A filing without an eligible processing set remains in `finance.filing` with `selection_reason = 'no_processed_content'`.
 

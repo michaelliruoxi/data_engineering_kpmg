@@ -1,5 +1,33 @@
 # AWS PostgreSQL deployment
 
+## Current instance settings
+
+As of November 21, 2026. The sections below this one are dated records of
+earlier changes, newest first, followed by the provisioning procedure.
+
+| Setting | Value |
+| --- | --- |
+| Instance | `sec-filings` in `us-east-1`, `db.t4g.micro` (2 vCPU, 1 GiB memory), Single-AZ, PostgreSQL 17 |
+| Storage | 70 GiB encrypted gp3, 3,000 IOPS, 125 MiB/s, autoscaling off. Raised from 20 to 50 GiB on October 29 and from 50 to 70 GiB on November 19, 2026; the second change applied in about three minutes without a restart. |
+| Parameter group | `sec-filings-postgres17` (family `postgres17`) with `shared_buffers` at 5,893 pages (46 MiB), in place of the class default of 180 MiB. Applied on November 18, 2026 with a reboot of under a minute. To undo it, attach `default.postgres17` again and reboot. |
+| Database size | 45.2 GiB on November 21. About 4.3 GiB of the volume was in use outside the database on November 19. |
+| Importer cutoff | `-MaxDatabaseGiB 55` in the loads since November 19. The launchers' default is still 14 GiB. |
+| Schema | Migrations 001–017. Migrations 011–017 were applied on November 12, 2026. |
+| Monitoring | Performance Insights is on and exposes operating-system metrics. CloudWatch `EBSByteBalance%`, `EBSIOBalance%`, `CPUSurplusCreditBalance` and `FreeStorageSpace` are the values to read before and during a load. |
+
+The smaller `shared_buffers` is what lets this instance class take a load. With
+the default, the 1 GiB host ran short of memory, kept re-reading its own root
+volume and emptied the disk burst allowance; see
+[several workers at once](automated-backfill.md#several-workers-at-once) for
+the measurements. The account is on the AWS free plan, which did not accept an
+instance class above micro when this was checked in November 2026.
+
+At the published gp3 rate of $0.115 per GB-month, 70 GiB is about
+**$8.05 a month for storage**, before credits, taxes, compute, and other
+charges. The instance runs in unlimited CPU credit mode: a load borrows surplus
+credits, 288 of them free, and AWS then bills $0.075 per vCPU-hour. Loading the
+October 13 queue cost about $0.53 this way.
+
 ## Storage increase: October 29, 2026
 
 The owner approved increasing `sec-filings` in `us-east-1` from **20 to 50 GiB**.
@@ -14,11 +42,10 @@ PostgreSQL gp3 rate of $0.115 per GB-month in this Region, 50 GiB is approximate
 **$5.75/month for storage**, $3.45 above 20 GiB, before credits, taxes, compute,
 and other charges. [AWS price catalog](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/us-east-1/index.json).
 
-With the larger allocation verified, use an explicit **40 GiB** importer
-cutoff and monitor `FreeStorageSpace`. The updated launchers pass
-`-MaxDatabaseGiB 40` to both preflight and ingestion; their default remains
-14 GiB. See the [launch commands](automated-backfill.md#run-and-resume).
-No import was started as part of this storage change.
+The importer cutoff chosen for that allocation was 40 GiB. Both values were
+raised again on November 19; see the current settings above and the
+[launch commands](automated-backfill.md#run-and-resume). No import was started
+as part of this storage change.
 
 ## Financial browsing schema: October 22, 2026
 
@@ -64,7 +91,7 @@ remain local and are not committed.
 
 The shared `sec` schema is already deployed in the `sec_filings` database on Amazon RDS for PostgreSQL, with the local database and original SEC files retained. This guide records the completed setup and retains the deployment procedures for maintenance and recovery reference. Current team work uses the existing instance; outstanding teammate access is tracked separately from AWS setup.
 
-**For teammates:** use the [database access guide](../readme.md) and [manual example queries](manual-example.md). The provisioning, restore, and account-administration steps below are maintainer procedures; joining the project does not require creating or restoring a database.
+**For teammates:** use the [database access guide](../readme.md). The provisioning, restore, and account-administration steps below are maintainer procedures; joining the project does not require creating or restoring a database.
 
 ## Schema upgrade: October 13, 2026
 
@@ -81,7 +108,7 @@ Before applying the update, a PostgreSQL 17.11 custom-format dump of the live `s
 
 The AWS migration batch and reader SELECT grants were committed in one transaction after checking preservation of every original field and UUID. A new connection then verified the five migration checksums, original row hashes and citation-view definitions/results, chunk text slices, and catalog behavior. The existing **1 company, 1 filing, 4 source documents, 24 facts, 3 statement excerpts, 24 table-to-fact links, 1 report excerpt, and 6 chunks** were preserved.
 
-Migration 002 imported **2 legacy sections**, retaining `unknown` classification and `unverified` status. `table_cells`, `cell_fact_links`, `filing_processing_sets`, and `preferred_processing_sets` are empty. `filing_overview` returns the filing with NULL selected-set fields; the preferred catalogs return no rows. The upgrade does not load the full filing or select the manual example as preferred. Use the [README's current browsing instructions](../readme.md#what-is-currently-in-aws).
+Migration 002 imported **2 legacy sections**, retaining `unknown` classification and `unverified` status. `table_cells`, `cell_fact_links`, `filing_processing_sets`, and `preferred_processing_sets` are empty. `filing_overview` returns the filing with NULL selected-set fields; the preferred catalogs return no rows. The upgrade does not load the full filing or select the manual example as preferred. That was the state on October 13; the [README](../readme.md#current-status) describes what the database holds now.
 
 `sec_reader` and all **11 member roles** (`sec_jace`, `sec_bryce`, `sec_jazzy`, `sec_emma`, `sec_ruby`, `sec_sally`, `rag`, `graphrag`, `agents`, `evaluation`, and `ui`) passed SELECT queries against every table/view. Effective permissions still deny data writes and schema creation. These checks used `SET LOCAL ROLE` through the maintainer connection; they do not prove login or connectivity from teammates' own machines. The existing default SELECT grant for future objects created by `postgres` remains in place.
 
@@ -115,7 +142,7 @@ On October 7, AWS confirmed the saved inbound rule on `sec-filings-access` (`sg-
 
 The initial import is complete. A fresh snapshot of local schema `sec` was restored transactionally into RDS. At that point, all nine tables (including the migration ledger) and three citation views matched by canonical full-row SHA-256 hashes; UUIDs and every stored field were included. View definitions and the relation inventory also matched. A fresh local comparison confirmed the source was unchanged, and the migration checksum check found no pending migrations. The manual sample added afterward means current cloud and local content are no longer expected to match.
 
-The initial cloud import contained one company, one filing, four source documents, and no processed content. On October 6, 2026, a separate, manually prepared `manual-example-v1` sample added **24 financial facts, 3 statement excerpts, 24 table-to-fact links, 1 report excerpt with 2 sections, and 6 chunks** to RDS. The sample was committed in one transaction and verified through a fresh TLS connection; existing metadata was unchanged. The six [sample queries](manual-example.md) passed under all six reader roles using the administrator's existing connection. Those role checks do not establish connectivity from teammates' own networks. This is partial example data, not completed pipeline output. The original source files and separate local database remain unchanged.
+The initial cloud import contained one company, one filing, four source documents, and no processed content. On October 6, 2026, a separate, manually prepared `manual-example-v1` sample added **24 financial facts, 3 statement excerpts, 24 table-to-fact links, 1 report excerpt with 2 sections, and 6 chunks** to RDS. The sample was committed in one transaction and verified through a fresh TLS connection; existing metadata was unchanged. Six sample queries passed under all six reader roles using the administrator's existing connection. Those role checks do not establish connectivity from teammates' own networks. The sample was partial example data, not pipeline output, and its rows were removed from the shared database on October 13, 2026. The original source files and separate local database remain unchanged.
 
 The retained migration backup is `backups/sec_filings-rds-20261006T200820Z-030a1bf5.dump`. Its companion `.verification.json` records the backup hash, per-relation counts and hashes, TLS result, and final cloud status. Both are local and ignored by Git. Docker was recovered by preserving only its stale socket-only runtime directories and restarting; the PostgreSQL volume and Docker settings were retained.
 
@@ -207,7 +234,7 @@ For a new restore, run the maintainer migration and status commands:
 .\.venv\Scripts\python.exe -m sec_pipeline.db_cli --env-file .env.aws status
 ```
 
-For a current-schema dump, `migrate` should apply nothing and validate the existing migration hashes; if migrations are pending, this command applies them. Compare all table counts, record IDs, and citation views against the source used for that dump. The initial metadata-only import contained one company, one filing, four source documents, and no processed content. The shared RDS database now also contains the manual sample, so use fresh counts from the actual source and destination for a new restore. Check `pg_stat_ssl` for the active connection and test reconnecting.
+For a current-schema dump, `migrate` should apply nothing and validate the existing migration hashes; if migrations are pending, this command applies them. Compare all table counts, record IDs, and citation views against the source used for that dump. The initial metadata-only import contained one company, one filing, four source documents, and no processed content. The shared RDS database has since been loaded by the backfill, so use fresh counts from the actual source and destination for a new restore. Check `pg_stat_ssl` for the active connection and test reconnecting.
 
 The source files and `source_manifest.json` are not contained in the database. Retain matching local copies for each loader until shared object storage and its file-resolution support are implemented.
 

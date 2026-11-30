@@ -328,10 +328,8 @@ by these component checks.
 The production adapter and multi-issuer acquisition are now implemented. Live
 acceptance on October 13 verified the supplied Microsoft 10-Q and Apple's 2025
 10-K and 2026 10-Q, including committed imports, identical replay, and a deliberate
-late validation failure that preserved the pre-run database snapshot. The
-five-year S&P 500 backfill remains a separate coverage obligation; passing those
-three filings does not establish support for every issuer layout. Unsupported
-filings remain visible as failures in the resumable queue.
-
-See the [Task 2 handoff](task2-handoff.md) for the tested entry points, module-owner
-inputs, and remaining real-filing acceptance work.
+late validation failure that preserved the pre-run database snapshot. Passing
+those three filings did not establish support for every issuer layout. The
+five-year S&P 500 backfill has since attempted every queued filing; the
+[README](../readme.md#current-status) says how many are served with their
+statements, how many as text only, and how many failed a source check.

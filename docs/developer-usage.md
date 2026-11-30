@@ -15,7 +15,7 @@ ORDER BY filing_date DESC, accession_number
 LIMIT 20;
 ```
 
-The catalog should include the Microsoft 10-Q with accession `0001193125-26-191507` and `source_document_count = 4`. The shared database also contains the [manual formatted example and six read queries](manual-example.md), version `manual-example-v1`, for facts, statement excerpts, report text, and citations. Running the local metadata seed does not install that manual example.
+On the shared database this lists the newest of the S&P 500 filings the backfill loaded. A migrated and seeded local database lists only the Microsoft 10-Q with accession `0001193125-26-191507` and `source_document_count = 4`; the local seed loads metadata only.
 
 ## Python access
 
@@ -88,7 +88,7 @@ For DBeaver versions that expose SSL under Driver properties, use `sslmode=verif
 
 See [database setup and loader contracts](database.md) for local Docker setup, the schema, write interfaces, tests, and backup/restore. See [AWS deployment and maintenance](aws-deployment.md) for the hosted database.
 
-The `sec-db` command provides `migrate`, `seed-manifest`, and `status`. Migrations and ingestion are maintainer or loader operations. `status` reads the migration ledger and every data table, so a login limited to views may not have permission to run it; use the catalog query above as the connection test. Database ingestion reads local files and does not contact SEC.
+The `sec-db` command provides `migrate`, `seed-manifest`, `status`, `processing-set`, `prefer-processing-set`, and `prefer-validated`. Migrations, ingestion, and preference changes are maintainer or loader operations. `status` reads the migration ledger and every data table, so a login limited to views may not have permission to run it; use the catalog query above as the connection test. Database ingestion reads local files and does not contact SEC.
 
 ## Verify the sample
 
@@ -101,9 +101,9 @@ Use pytest to include the report-cleaning tests as well as the unittest-based su
 
 The included Microsoft sample, accession `0001193125-26-191507`, is stored under `data/raw/sec/`. Its source URLs, file sizes, and SHA-256 hashes are recorded in `source_manifest.json`. Verification runs locally without SEC requests.
 
-## Task 2 processing workflow
+## Processing workflow
 
-Use the [processing workflow guide](processing-workflow.md) for input verification, the configurable pure dry-run, explicit import command, source-ID bindings, and transaction tests. Dry-run uses the actual chunker without a database connection. Import requires an explicit environment file, destination database, adapter module, and all four versions; validation and actual-row count checks run before commit. Production parser/validator bridges and real-filing acceptance still need integration.
+Use the [processing workflow guide](processing-workflow.md) for input verification, the configurable pure dry-run, explicit import command, source-ID bindings, and transaction tests for a single filing. Dry-run uses the actual chunker without a database connection. Import requires an explicit environment file, destination database, adapter module, and all four versions; validation and actual-row count checks run before commit. Loading many filings goes through the [automated backfill](automated-backfill.md), which uses the same transaction.
 
 ## Export an income statement
 

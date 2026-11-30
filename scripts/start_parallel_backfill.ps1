@@ -10,12 +10,14 @@ existing shards are reused, and a shard whose worker is still running is left
 alone. Each worker spaces its own SEC requests by one second, so the combined
 rate is one request per second per worker; keep -Workers at 8 or fewer.
 
-The database limits the useful worker count. Do not use this launcher while
-the shared instance is a db.t4g.micro. On November 17, 2026 eight workers ran
-it out of memory and four emptied its disk burst allowance; it restarted both
-times. Two workers stalled it. On that class run one worker with
-start_backfill.ps1 -PendingOnly, and use this launcher only after the instance
-class has been raised. See "Several workers at once" in
+The database limits the useful worker count. The shared instance is a
+db.t4g.micro. On November 17, 2026 eight workers ran it out of memory and four
+emptied its disk burst allowance; it restarted both times. Two workers stalled
+it. Since November 18 the instance runs with shared_buffers at 46 MiB, and on
+that setting three workers loaded about 530 filings an hour without harm.
+Three is the most that has been tried: do not go higher on this class, and
+confirm the setting is still in place first. Watch EBSByteBalance% and
+EBSIOBalance% while the workers run. See "Several workers at once" in
 docs\automated-backfill.md.
 
 While shard queues exist the main queue must not be imported. When every
@@ -23,7 +25,7 @@ worker has stopped, copy the results back with:
   .\.venv\Scripts\python.exe scripts\shard_backfill_queue.py merge --state data\backfill\2026-10-13\queue.json
 
 .EXAMPLE
-.\scripts\start_parallel_backfill.ps1 -Workers 4 -MaxDatabaseGiB 40
+.\scripts\start_parallel_backfill.ps1 -Workers 3 -MaxDatabaseGiB 55
 #>
 [CmdletBinding()]
 param(
