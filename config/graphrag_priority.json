@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "scope_status": "user_confirmed",
+  "scope_basis": "GraphRAG's six priority companies, relayed in the team's weekly message of 2026-11-30; the same 2021-2026 filing-date window and forms as config/shortlist.json.",
+  "since": "2021-01-01",
+  "until": "2026-12-31",
+  "forms": ["10-K", "10-Q"],
+  "amendments_included": false,
+  "shortlist_source": "Team weekly message dated 2026-11-30 (GraphRAG priority list)",
+  "companies": [
+    {"ticker":"GOOGL","cik":"0001652044","name":"Alphabet Inc."},
+    {"ticker":"AMZN","cik":"0001018724","name":"Amazon.com, Inc."},
+    {"ticker":"WMT","cik":"0000104169","name":"Walmart Inc."},
+    {"ticker":"INTC","cik":"0000050863","name":"Intel Corporation"},
+    {"ticker":"CAH","cik":"0000721371","name":"Cardinal Health, Inc."},
+    {"ticker":"WDC","cik":"0000106040","name":"Western Digital Corporation"}
+  ]
+}

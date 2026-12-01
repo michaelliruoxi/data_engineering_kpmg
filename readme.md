@@ -839,6 +839,7 @@ tests along with the rest of the suite.
 Using the database:
 
 - [Financial browsing views, definitions, and example queries](docs/database-finance.md)
+- [Fiscal year and fiscal period labels from DEI, and their checks](docs/fiscal-labels.md)
 - [Report sections, processing sets, and database browsing](docs/database-browsing.md)
 - [SQL browsing examples](docs/database-browsing-queries.sql)
 - [Company ticker refresh and existing-record updates](docs/company-tickers.md)
@@ -866,6 +867,7 @@ Validation evidence:
 
 - [Report section audit of the 233 shortlist filings](docs/report-section-validation.md)
 - [Fact coverage of the 233 shortlist filings](docs/validation/fact-coverage-2021-2026.md)
+- [Fiscal labels of the six GraphRAG priority companies](docs/validation/fiscal-labels-graphrag-2021-2026.md)
 - [Historical table relationship validation, candidate scope and source requirements](docs/historical-table-validation.md)
 - [NetApp source-tagging review](docs/ntap-source-review.md)
 
