@@ -8,9 +8,10 @@ can browse the same data in DBeaver or query it directly from Python.
 
 ## Current status
 
-Last checked against the shared database on November 21, 2026, at 6:26 p.m.
-Eastern. Loading has been paused since then, and the loader's local records
-show no run after that time.
+Last checked against the shared database on November 30, 2026, at 3:08 p.m.
+Eastern. Loading has been paused since November 21, and every figure below is
+the same as in that day's check: the newest processing set in the database was
+stored on November 21 at 6:23 p.m.
 
 | Area | Where it stands |
 | --- | --- |
@@ -41,8 +42,8 @@ is served without statements, and what is missing. For live counts, query
 | **Total** | **9,833** | **9,065** | **641** | **127** |
 
 By form, 2,177 of the 2,456 annual reports and 6,888 of the 7,377 quarterly
-reports have their statements. The split by year and form comes from the
-loader's records, whose totals equal the November 21 database check.
+reports have their statements. The split by year and form comes from the same
+database check.
 
 ### Filings not loaded
 

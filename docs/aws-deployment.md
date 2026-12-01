@@ -10,7 +10,7 @@ earlier changes, newest first, followed by the provisioning procedure.
 | Instance | `sec-filings` in `us-east-1`, `db.t4g.micro` (2 vCPU, 1 GiB memory), Single-AZ, PostgreSQL 17 |
 | Storage | 70 GiB encrypted gp3, 3,000 IOPS, 125 MiB/s, autoscaling off. Raised from 20 to 50 GiB on October 29 and from 50 to 70 GiB on November 19, 2026; the second change applied in about three minutes without a restart. |
 | Parameter group | `sec-filings-postgres17` (family `postgres17`) with `shared_buffers` at 5,893 pages (46 MiB), in place of the class default of 180 MiB. Applied on November 18, 2026 with a reboot of under a minute. To undo it, attach `default.postgres17` again and reboot. |
-| Database size | 45.2 GiB on November 21. About 4.3 GiB of the volume was in use outside the database on November 19. |
+| Database size | 45.2 GiB on November 30, unchanged since November 21. About 4.3 GiB of the volume was in use outside the database on November 19. |
 | Importer cutoff | `-MaxDatabaseGiB 55` in the loads since November 19. The launchers' default is still 14 GiB. |
 | Schema | Migrations 001–017. Migrations 011–017 were applied on November 12, 2026. |
 | Monitoring | Performance Insights is on and exposes operating-system metrics. CloudWatch `EBSByteBalance%`, `EBSIOBalance%`, `CPUSurplusCreditBalance` and `FreeStorageSpace` are the values to read before and during a load. |
