@@ -21,7 +21,7 @@ class ReportEncodingError(ValueError):
 
 # Report versions that carry the audited section metadata and note-marker
 # spacing. Earlier versions keep their exact output; stored reports are immutable.
-AUDITED_REPORT_VERSIONS = frozenset({"report-v4"})
+AUDITED_REPORT_VERSIONS = frozenset({"report-v4", "report-v5-source-headings"})
 # Annual Items that the earlier versions left without a canonical type.
 _AUDITED_ITEM_TYPES = {("I", "1B"): "unresolved_staff_comments", ("II", "9C"): "foreign_inspection_disclosure"}
 # A superscript that is a note reference: 1, (2), (a), 1,2 or (a)(b). An ordinal
@@ -855,7 +855,14 @@ def clean_report(html_path: str | Path, *, form: str | None = None,
     sections = detect_sections(full_text, form=form,
                                excluded_heading_offsets=_navigation_heading_offsets(full_text, anchors, heading_links),
                                linked_headings=linked_headings, audited=audited)
-    sections = _separate_unnumbered_blocks(full_text, sections, anchors, heading_links, document, audited=audited)
+    recovered_sections = []
+    if report_version == "report-v5-source-headings" and not any(section.get("item") for section in sections):
+        from .toc_sections import source_heading_sections
+        recovered_sections = source_heading_sections(document, full_text, anchors)
+    if recovered_sections:
+        sections = recovered_sections
+    else:
+        sections = _separate_unnumbered_blocks(full_text, sections, anchors, heading_links, document, audited=audited)
     tree = document.getroottree()
     for section in sections:
         anchor = anchors[section["offset_start"]]
