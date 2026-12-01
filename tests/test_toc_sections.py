@@ -2,11 +2,13 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from lxml import html
 from sec_pipeline.report_cleaning import (
     _render, _normalize_fragments, _AUDITED_BLOCK_TAGS, clean_report,
 )
+from sec_pipeline.sections import normalize_sections
 from sec_pipeline.toc_sections import source_heading_sections
 
 
@@ -104,6 +106,35 @@ class TocSectionsTest(unittest.TestCase):
         source = fixture().replace('Business', 'Unfamiliar Original Heading')
         sections = recover(source)[2]
         self.assertEqual(sections[1]['section_type'], 'unknown')
+
+    def test_clean_report_recovers_sections_only_for_the_opt_in_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'sample.html'
+            path.write_text(fixture(prefix='<p>Cover page</p>'), encoding='utf-8')
+            audited = clean_report(path, form='10-K', report_version='report-v4')
+            recovered = clean_report(path, form='10-K', report_version='report-v5-source-headings')
+            doc = html.document_fromstring(
+                path.read_bytes(), parser=html.HTMLParser(encoding='utf-8', no_network=True))
+        # The earlier version keeps its own reading, and the text is the same under both.
+        self.assertEqual(recovered.full_text, audited.full_text)
+        self.assertFalse(any(s['section_id'].startswith('source-heading') for s in audited.sections))
+        self.assertEqual(recovered.sections[0]['section_id'], 'unclassified-prefix')
+        self.assertEqual([s['title'] for s in recovered.sections[1:]], TITLES)
+        for section in recovered.sections:
+            locator = section['source_locator']
+            self.assertEqual(locator['source_file'], 'sample.html')
+            self.assertEqual(len(doc.xpath(locator['xpath'])), 1)
+        for section in recovered.sections[1:]:
+            locator = section['source_locator']
+            self.assertEqual(locator['heading_method'], 'original_toc_target_title_match')
+            self.assertEqual(doc.xpath(locator['xpath'])[0].tag, 'h2')
+            self.assertEqual(len(doc.xpath(locator['toc_xpath'])), 1)
+            self.assertEqual(len(doc.xpath(locator['target_xpath'])), 1)
+        # Storage accepts the descriptors: distinct keys, ordered ranges and known section types.
+        stored = normalize_sections(SimpleNamespace(sections=recovered.sections, full_text=recovered.full_text))
+        self.assertEqual([s.section_type for s in stored], [
+            'unknown', 'business', 'risk_factors', 'cybersecurity', 'properties', 'legal_proceedings', 'controls'])
+        self.assertEqual(stored[-1].offset_end, len(recovered.full_text))
 
     def test_opt_in_and_text_unchanged(self):
         # Numbered headings need no dependency on table extraction.

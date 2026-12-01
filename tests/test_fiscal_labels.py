@@ -3,6 +3,7 @@
 from datetime import date
 import json
 from pathlib import Path
+import re
 
 import pytest
 
@@ -80,6 +81,8 @@ CONTRADICTIONS = [
     (cover(document_type="10-K"), "10-Q", "2026-04-30", ["document_type_mismatch"], "review_required"),
     (cover(document_type=None), "10-Q", "2026-04-30", ["document_type_missing"], "review_required"),
     (cover(), "10-Q", "2026-05-01", ["period_end_mismatch"], "review_required"),
+    # Without an SEC report date nothing outside the filing confirms its period end.
+    (cover(), "10-Q", None, ["report_date_missing"], "review_required"),
     (cover(year="2027")[:2] + [fact("DocumentPeriodEndDate", "2026-02-31")] + cover()[3:], "10-Q", "2026-04-30",
      ["period_end_invalid"], "review_required"),
     (cover(year=None, period=None) + [fact("DocumentFiscalYearFocus", "2027", end="2026-03-31"),
@@ -173,6 +176,64 @@ def test_a_quarter_tagged_with_last_years_name_is_caught_by_its_neighbours():
     assert company["duplicate_labels"] == ["FY2026Q1"]
 
 
+def calendar_year(year, *, relabel=None):
+    """A calendar-year filer's fiscal `year` as four labelled original filings, in report order."""
+    rows = []
+    for period, end in (("Q1", f"{year}-03-31"), ("Q2", f"{year}-06-30"), ("Q3", f"{year}-09-30"),
+                        ("FY", f"{year}-12-31")):
+        form = "10-K" if period == "FY" else "10-Q"
+        tagged_year, tagged_period = (relabel or {}).get(period, (str(year), period))
+        facts = cover(tagged_year, tagged_period, start=f"{year}-01-01", end=end, document_type=form,
+                      fiscal_year_end="--12-31")
+        rows.append(filing(form, end, accession_number=f"{WMT}-{end[2:4]}-{end[5:7]}{end[8:]}00", filing_date=end)
+                    | fl.label_filing(filing(form, end), facts))
+    return rows
+
+
+def test_a_filing_its_own_facts_contradict_does_not_withhold_its_neighbours():
+    # The first quarter of 2026 still carries last year's tags: fiscal 2025 cannot end near March 2027.
+    filings = calendar_year(2025) + calendar_year(2026, relabel={"Q1": ("2025", "Q1")})[:1]
+    assert filings[-1]["issues"] == ["fiscal_year_implausible"]
+    [company] = fl.check_sequences(filings)
+    assert [f["issues"] for f in filings] == [[], [], [], [], ["fiscal_year_implausible"]]
+    assert [f["fiscal_label"] for f in filings] == ["FY2025Q1", "FY2025Q2", "FY2025Q3", "FY2025", None]
+    assert (company["labelled_filings"], company["last_label"], company["duplicate_labels"]) == (4, "FY2025", [])
+    # A third quarter tagged Q2 over its nine-month context, or tagged FY, claims neither of those labels.
+    for tags, issues in ((("2025", "Q2"), ["context_length_mismatch"]),
+                         (("2025", "FY"), ["form_period_mismatch", "context_length_mismatch"])):
+        filings = calendar_year(2025, relabel={"Q3": tags})
+        [company] = fl.check_sequences(filings)
+        assert [f["issues"] for f in filings] == [[], [], issues, []]
+        assert [f["fiscal_label"] for f in filings] == ["FY2025Q1", "FY2025Q2", None, "FY2025"]
+        assert company["missing_labels"] == ["FY2025Q3"]
+    # Nor does one whose year and period facts are left over from the second quarter's context.
+    filings = calendar_year(2025)
+    third = filing("10-Q", "2025-09-30", accession_number=filings[2]["accession_number"], filing_date="2025-09-30")
+    filings[2] = third | fl.label_filing(third, cover(
+        year=None, period=None, start="2025-01-01", end="2025-09-30", fiscal_year_end="--12-31") + [
+        fact("DocumentFiscalYearFocus", "2025", start="2025-01-01", end="2025-06-30"),
+        fact("DocumentFiscalPeriodFocus", "Q2", start="2025-01-01", end="2025-06-30")])
+    fl.check_sequences(filings)
+    assert [f["issues"] for f in filings] == [[], [], ["context_end_mismatch"], []]
+
+
+def test_a_filing_held_for_another_reason_still_takes_part_in_the_company_comparison():
+    # A wrong document type says nothing about the year or period, so that filing's label still counts
+    # against the next quarter, which repeats it and is plausible on its own.
+    rows = calendar_year(2025)
+    other = filing("10-Q", "2026-03-31", accession_number=f"{WMT}-26-033100", filing_date="2026-03-31")
+    other |= fl.label_filing(other, cover("2026", "Q1", start="2026-01-01", end="2026-03-31", document_type="10-K",
+                                          fiscal_year_end="--12-31"))
+    again = filing("10-Q", "2026-06-30", accession_number=f"{WMT}-26-063000", filing_date="2026-06-30")
+    again |= fl.label_filing(again, cover("2026", "Q1", start="2026-04-01", end="2026-06-30",
+                                          fiscal_year_end="--12-31"))
+    assert (other["issues"], again["issues"]) == (["document_type_mismatch"], [])
+    fl.check_sequences(rows + [other, again])
+    assert all(f["status"] == "passed" for f in rows)
+    assert other["issues"] == ["document_type_mismatch", "duplicate_fiscal_label"]
+    assert (again["issues"], again["fiscal_label"]) == (["duplicate_fiscal_label"], None)
+
+
 def test_gaps_are_reported_and_amendments_stay_out_of_the_sequence():
     filings = walmart_year(2026, skip=("Q2",))
     amendment = dict(filings[0], amendment_of_id="00000000-0000-0000-0000-000000000001", form="10-Q/A",
@@ -203,12 +264,14 @@ def test_archive_mode_labels_the_bundled_microsoft_filing(tmp_path):
                     "--archive-root", str(PROJECT_ROOT), "--output", str(output)])
     assert code == 0
     report = json.loads((output / "fiscal-labels.json").read_text())
-    [msft] = report["filings"]
-    assert (msft["accession_number"], msft["fiscal_label"], msft["status"]) == ("0001193125-26-191507", "FY2026Q3",
-                                                                                "passed")
+    # A checkout with a populated archive holds Microsoft's other filings too; the bundled one is always there.
+    [msft] = [f for f in report["filings"] if f["accession_number"] == "0001193125-26-191507"]
+    assert (msft["fiscal_label"], msft["status"]) == ("FY2026Q3", "passed")
     assert (msft["dei_period_end"], msft["dei_current_fiscal_year_end"]) == ("2026-03-31", "--06-30")
-    assert "FY2026Q3" in (output / "fiscal-labels.md").read_text()
-    assert (output / "fiscal-labels.csv").read_text().splitlines()[1].startswith("MSFT,0000789019,0001193125-26-191507")
+    summary = (output / "fiscal-labels.md").read_text()
+    assert "| MSFT |" in summary and "every filing in scope has a label" in summary
+    assert any(line.startswith("MSFT,0000789019,0001193125-26-191507")
+               for line in (output / "fiscal-labels.csv").read_text().splitlines()[1:])
     assert not (output / "stored-dei-assertions.json").exists()
 
 
@@ -228,5 +291,8 @@ def test_priority_scope_names_the_six_graphrag_companies():
 
 
 def test_every_issue_has_a_definition_and_sql_names_the_same_codes():
-    sql = (PROJECT_ROOT / "src" / "sec_pipeline" / "migrations" / "018_fiscal_labels.sql").read_text()
+    sql = (PROJECT_ROOT / "src" / "sec_pipeline" / "migrations" / "019_fiscal_label_rules.sql").read_text()
     assert {code for code in fl.ISSUES if f"'{code}'" in sql} == set(fl.ISSUES) - {"fact_scope_conflict"}
+    assert f"'{fl.LABEL_VERSION}'::text AS fiscal_label_version" in sql
+    left_out = re.search(r"NOT i\.filing_issues && ARRAY\[(.*?)\]", sql, re.S)[1]
+    assert set(re.findall(r"'([a-z_]+)'", left_out)) == fl.SELF_CONTRADICTED <= set(fl.ISSUES)
