@@ -1,4 +1,4 @@
-"""finance.filing_fiscal (migration 018) agrees with sec_pipeline.fiscal_labels on stored facts.
+"""finance.filing_fiscal (migrations 018 and 019) agrees with sec_pipeline.fiscal_labels on stored facts.
 
 Opt-in: set SEC_DB_TEST=1 and SEC_DB_TEST_DATABASE to a migrated dedicated *_test
 database. Every test runs in one transaction that is rolled back.
@@ -31,8 +31,10 @@ def conn():
     connection = psycopg.connect(**local_test_options())
     try:
         with connection.transaction(force_rollback=True):
-            if connection.execute("SELECT to_regclass('finance.filing_fiscal')").fetchone()[0] is None:
-                raise RuntimeError("Migrate the dedicated local test database through migration 018 first.")
+            if connection.execute("SELECT to_regclass('finance.filing_fiscal')").fetchone()[0] is None or (
+                    connection.execute("SELECT 1 FROM sec.schema_migrations WHERE name='019_fiscal_label_rules.sql'")
+                    .fetchone() is None):
+                raise RuntimeError("Migrate the dedicated local test database through migration 019 first.")
             yield connection
     finally:
         connection.close()
@@ -42,8 +44,10 @@ def add_filing(conn, *, cik=WMT, form="10-Q", end="2026-04-30", accession=None, 
                facts=(), seal=True, amendment_of=None, filed=date(2026, 11, 1)):
     company = db.register_company(conn, db.CompanyInput(cik=cik, name="Fiscal label fixture", ticker="FISC"))
     filing = db.register_filing(conn, db.FilingInput(
-        company_id=company, accession_number=accession or f"{cik}-{end[2:4]}-{end[5:7]}{end[8:]}01", form=form,
-        filing_date=filed, reporting_period_end=date.fromisoformat(end), amendment_of_id=amendment_of))
+        company_id=company,
+        accession_number=accession or (f"{cik}-{end[2:4]}-{end[5:7]}{end[8:]}01" if end else f"{cik}-00-000001"),
+        form=form, filing_date=filed, reporting_period_end=date.fromisoformat(end) if end else None,
+        amendment_of_id=amendment_of))
     source = db.register_source_document(conn, db.SourceDocumentInput(
         filing_id=filing, role="extracted_xbrl_instance", source_url=f"https://example.invalid/{filing}.xml",
         local_path=f"fiscal-fixture/{filing}.xml", sha256=f"{abs(hash(str(filing))):064x}"[-64:], size_bytes=1,
@@ -143,6 +147,35 @@ def test_view_and_python_agree_on_a_mislabelled_company_sequence(conn):
         assert dict(zip(VIEW_FIELDS, python_outcome(found).values())) == view_outcome(rows[UUID(found["filing_id"])])
     [company] = report["companies"]
     assert (company["duplicate_labels"], company["missing_labels"]) == (["FY2026Q1"], [])
+
+
+def test_view_and_python_leave_a_self_contradicted_filing_out_of_the_company_comparison(conn):
+    year = [("Q1", "10-Q", "2025-03-31"), ("Q2", "10-Q", "2025-06-30"), ("Q3", "10-Q", "2025-09-30"),
+            ("FY", "10-K", "2025-12-31")]
+    filings = [add_filing(conn, form=form, end=end, facts=cover("2025", period, start="2025-01-01", end=end,
+                                                                 document_type=form, fiscal_year_end="--12-31"))[0]
+               for period, form, end in year]
+    # The next first quarter still carries last year's tags; fiscal 2025 cannot end near March 2027.
+    stale = add_filing(conn, end="2026-03-31", facts=cover("2025", "Q1", start="2026-01-01", end="2026-03-31",
+                                                           fiscal_year_end="--12-31"))[0]
+    # A wrong document type says nothing about the year or period: that filing's label still counts
+    # against the next quarter, which repeats it and is plausible on its own.
+    other = add_filing(conn, end="2026-06-30", facts=cover("2026", "Q2", start="2026-01-01", end="2026-06-30",
+                                                           document_type="10-K", fiscal_year_end="--12-31"))[0]
+    twin = add_filing(conn, end="2026-09-30", facts=cover("2026", "Q2", start="2026-07-01", end="2026-09-30",
+                                                          fiscal_year_end="--12-31"))[0]
+    rows = {row: view_row(conn, row) for row in filings + [stale, other, twin]}
+    assert [rows[f]["fiscal_issues"] for f in filings] == [[], [], [], []]
+    assert [rows[f]["fiscal_label"] for f in filings] == ["FY2025Q1", "FY2025Q2", "FY2025Q3", "FY2025"]
+    assert (rows[stale]["fiscal_issues"], rows[stale]["fiscal_label"]) == (["fiscal_year_implausible"], None)
+    assert rows[other]["fiscal_issues"] == ["document_type_mismatch", "duplicate_fiscal_label"]
+    assert (rows[twin]["fiscal_issues"], rows[twin]["fiscal_label"]) == (["duplicate_fiscal_label"], None)
+    report, _ = database_report(conn, WMT)
+    assert len(report["filings"]) == len(rows)
+    for found in report["filings"]:
+        assert dict(zip(VIEW_FIELDS, python_outcome(found).values())) == view_outcome(rows[UUID(found["filing_id"])])
+    [company] = report["companies"]
+    assert (company["duplicate_labels"], company["missing_labels"]) == (["FY2026Q2"], ["FY2026Q1"])
 
 
 def test_filings_outside_the_window_still_take_part_in_the_company_comparison(conn):

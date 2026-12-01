@@ -37,7 +37,7 @@ prior year's quarter.
 | Owner | Part | Where |
 | --- | --- | --- |
 | Facts owner | Read the DEI facts from `sec.financial_facts`, export them with their locators | `python -m sec_pipeline.fiscal_labels`, `sec.dei_fiscal_facts` |
-| Integration (Michael) | One set of fiscal fields for every filing; mismatch checks | `finance.filing_fiscal` (migration 018) |
+| Integration (Michael) | One set of fiscal fields for every filing; mismatch checks | `finance.filing_fiscal` (migrations 018 and 019) |
 | Validation | Compare the labels with independent calendars and released outputs | `scripts/validate_fiscal_labels.py` in the [GraphRAG fiscal QA](https://github.com/michaelliruoxi/data_engineering_kpmg/pull/62), which reads `stored-dei-assertions.json` as its `--dei` input |
 
 ## Read the labels
@@ -86,7 +86,7 @@ ORDER BY extraction_version, concept_name;
 Filter `sec.dei_fiscal_facts` by `filing_id`. Both views only read, and the reader
 role can select them. A filter on `ticker`, `cik` or `company_id` is applied before
 any facts are read. Without one, the view reads every filing's DEI facts: see the
-optional index under [Deploying migration 018](#deploying-migration-018).
+optional index under [Deploying migrations 018 and 019](#deploying-migrations-018-and-019).
 
 ## Checks
 
@@ -103,6 +103,7 @@ under `dei:LegalEntityAxis` and other dimensions remain in the evidence but do n
 | `fiscal_year_invalid` / `fiscal_period_invalid` | Not a four-digit year, or not a DEI period code. | review |
 | `document_type_missing` / `_conflict` / `_mismatch` | `dei:DocumentType` is absent, repeated with different values, or not the filing's form (an amendment may give its original form). | review |
 | `period_end_missing` / `_conflict` / `_invalid` | `dei:DocumentPeriodEndDate` is absent, repeated with different values, or not a YYYY-MM-DD date. | review |
+| `report_date_missing` | `sec.filings` has no SEC report date for the filing, so nothing outside the filing confirms its period end. | review |
 | `period_end_mismatch` | `dei:DocumentPeriodEndDate` differs from the SEC report date in `sec.filings`. | review |
 | `unsupported_form` | Not a 10-K, 10-Q or amendment of one, such as a transition 10-KT. | review |
 | `form_period_mismatch` | A 10-K not tagged `FY`, or a 10-Q not tagged `Q1`, `Q2` or `Q3`. | review |
@@ -125,6 +126,15 @@ would pass the per-filing checks, because a year ending in January may be named 
 the year in which it began. It would duplicate the real `FY2026Q1` and follow
 `FY2026`, so both company checks would withhold it. Amendments (`amendment_of_id`
 set, or a form ending `/A`) receive their own labels but stay out of the company checks.
+
+The company checks cannot tell which of two filings with one label is wrong, so they
+withhold both. A filing whose own facts already contradict its year or period is
+different: it fails `form_period_mismatch`, `context_end_mismatch`,
+`context_length_mismatch` or `fiscal_year_implausible`, and its label is withheld for
+that reason. Such a filing claims no label in the company checks, so the correctly
+tagged filings beside it keep theirs. A 10-Q that still carries last year's tags, for
+example, no longer withholds last year's real quarter and annual report. A filing held
+for any other reason, such as a wrong document type, still takes part.
 
 ## Facts owner: export the DEI facts
 
@@ -188,13 +198,39 @@ November 23. Running the command above against the shared database shows which
 filings are missing there. They appear in **Gaps in labels** when they fall between a
 company's first and last labelled filings.
 
-## Deploying migration 018
+This validation ran under `fiscal-labels-v1`. The two changes of version 2 apply to
+none of the 144 filings: each has an SEC report date and passes its own checks. The 120
+of them held in the project's archive were labelled again under version 2 on December 1,
+with the same result.
+
+## Wider sample, December 1, 2026
+
+To see the rules on other filers, the archive reader was run under `fiscal-labels-v2`
+on every fourth company in the project's archive, by CIK: 127 companies and 2,471
+original 10-K and 10-Q filings.
+
+| Result | Filings |
+| --- | ---: |
+| Labelled | 2,362 |
+| Held: the cover facts name another CIK (`entity_mismatch`), in five companies whose combined filings are stored under a subsidiary | 79 |
+| Held: the filing's own facts contradict its year or period | 18 |
+| Held: a label repeats or runs backwards between filings that are each plausible alone, in three companies | 12 |
+| No DEI facts | 0 |
+
+Of the 2,346 filings that version 1 labelled, 2,342 also agree with the filer's own
+`dei:CurrentFiscalYearEndDate`; in three that fact is itself mistagged, and one has
+none. Version 1 held 16 more filings than version 2, each one beside a filing that its
+own facts contradict. No label changed between the versions.
+
+## Deploying migrations 018 and 019
 
 Migration 018 only creates `sec.dei_fiscal_facts` and `finance.filing_fiscal` and grants
-`sec_reader` SELECT on them. It changes no table, row or existing view. Apply it with
-`sec-db migrate` as for the earlier migrations, then check the reader grant, as in
-[AWS deployment](aws-deployment.md). `pg_input_is_valid` requires PostgreSQL 16 or
-later. The shared database runs 17.11.
+`sec_reader` SELECT on them. Migration 019 replaces `finance.filing_fiscal` with the
+`fiscal-labels-v2` rules: the same columns, `report_date_missing`, and the company
+checks that leave out a filing its own facts contradict. Neither changes a table, a row
+or any other view. Apply them together with `sec-db migrate` as for the earlier
+migrations, then check the reader grant, as in [AWS deployment](aws-deployment.md).
+`pg_input_is_valid` requires PostgreSQL 16 or later. The shared database runs 17.11.
 
 Optional, for reads of the whole database: a partial index on the five DEI concepts
 lets each filing's lookup skip its other facts. Build it outside the migration with
@@ -219,6 +255,10 @@ without it.
   in an unusual way would still pass. The independent calendar comparison in the
   GraphRAG fiscal QA covers that case.
 - Transition-period filings (10-KT, 10-QT) and periods such as `H1` or `M9` are not labelled.
-- The label rules are `fiscal-labels-v1`. `finance.filing_fiscal` and
+- A combined filing stored under a subsidiary's CIK is held with `entity_mismatch`,
+  because its cover facts name the parent. Every filing of such a company stays
+  without a label until the filing is listed under the parent.
+- The label rules are `fiscal-labels-v2`. `finance.filing_fiscal` and
   `sec_pipeline.fiscal_labels` implement them separately. `tests/test_fiscal_labels_postgres.py`
-  checks that the two agree on every issue.
+  checks that the two agree on every issue. Version 1, in migration 018 alone, did not
+  have `report_date_missing` and compared every original filing in the company checks.

@@ -11,18 +11,21 @@ contradicts it:
 
 * Per filing: each fiscal fact is present once, undimensioned and well formed;
   the period fits the form (10-K FY, 10-Q Q1-Q3); DocumentType and
-  DocumentPeriodEndDate agree with the SEC filing record; the period fact's own
-  context ends on that date and spans a quarter, the year to date or a year; a
-  fiscal year of that name can end near that date; and the facts are the filer's.
+  DocumentPeriodEndDate agree with the SEC filing record, which must give a
+  report date; the period fact's own context ends on that date and spans a
+  quarter, the year to date or a year; a fiscal year of that name can end near
+  that date; and the facts are the filer's.
 * Per company: no two original filings claim one label, and labels advance with
-  report dates (Q1 < Q2 < Q3 < FY < next Q1).
+  report dates (Q1 < Q2 < Q3 < FY < next Q1). A filing whose own facts
+  contradict its year or period claims no label, so it is left out of this
+  comparison and cannot withhold a neighbour's label.
 
 The fiscal year is the filer's own: Walmart's FY2027Q1 ends on April 30, 2026,
 and Intel's 53-week FY2022 ends on December 31, 2022. Nothing is derived from a
 calendar, and no fact period changes.
 
-Migration 018 applies the same rules in `finance.filing_fiscal`, for the fact
-version each filing serves. This module also audits every stored fact version,
+Migrations 018 and 019 apply the same rules in `finance.filing_fiscal`, for the
+fact version each filing serves. This module also audits every stored fact version,
 reports company coverage gaps, and runs offline on archived filings.
 
     uv run --locked python -m sec_pipeline.fiscal_labels --config config/graphrag_priority.json \\
@@ -49,7 +52,7 @@ from uuid import UUID
 from .dei_namespaces import DEI_NAMESPACE, is_dei_namespace
 from .fact_coverage import CoverageError, _in_scope, _manifests, load_scope as _load_shortlist_scope
 
-LABEL_VERSION = "fiscal-labels-v1"
+LABEL_VERSION = "fiscal-labels-v2"
 YEAR, PERIOD, END, TYPE, FISCAL_YEAR_END = (
     "DocumentFiscalYearFocus", "DocumentFiscalPeriodFocus", "DocumentPeriodEndDate", "DocumentType",
     "CurrentFiscalYearEndDate")
@@ -62,7 +65,7 @@ PERIOD_RANK = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4, "FY": 4}
 # the year to date, of 13 or 14 weeks or three months per quarter.
 CONTEXT_DAYS = {"FY": ((350, 380),), "Q1": ((80, 100),), "Q2": ((80, 100), (170, 200)),
                 "Q3": ((80, 100), (260, 290)), "Q4": ((80, 100), (350, 380))}
-# PostgreSQL's \s, so that Python and migration 018 trim values alike.
+# PostgreSQL's \s, so that Python and the migrations trim values alike.
 SPACE = " \t\n\r\f\v"
 
 ISSUES = {
@@ -80,6 +83,7 @@ ISSUES = {
     "period_end_missing": "No undimensioned, non-nil dei:DocumentPeriodEndDate.",
     "period_end_conflict": "dei:DocumentPeriodEndDate has more than one value.",
     "period_end_invalid": "dei:DocumentPeriodEndDate is not a YYYY-MM-DD date.",
+    "report_date_missing": "The filing has no SEC report date to check dei:DocumentPeriodEndDate against.",
     "period_end_mismatch": "dei:DocumentPeriodEndDate differs from the filing's SEC report date.",
     "unsupported_form": "Only 10-K and 10-Q filings and their amendments receive labels.",
     "form_period_mismatch": "The fiscal period does not fit the form: a 10-K reports FY, a 10-Q Q1, Q2 or Q3.",
@@ -92,6 +96,9 @@ ISSUES = {
     "fiscal_sequence_out_of_order": "Labels do not advance with report dates at this filing.",
 }
 MISSING = frozenset({"no_fact_scope", "no_dei_facts", "fiscal_year_missing", "fiscal_period_missing"})
+# The filing's own facts contradict its year or period, so it claims no label in the company comparison.
+SELF_CONTRADICTED = frozenset({"form_period_mismatch", "context_end_mismatch", "context_length_mismatch",
+                               "fiscal_year_implausible"})
 STATUSES = ("passed", "review_required", "missing")
 
 
@@ -232,7 +239,9 @@ def label_filing(filing: Mapping[str, Any], facts: Iterable[Any] | None) -> dict
         issues.append("document_type_mismatch")
     _, period_end = single(END, "period_end", _date)
     reported_end = _date(_iso(filing.get("reporting_period_end")))
-    if period_end and reported_end and period_end != reported_end:
+    if reported_end is None:
+        issues.append("report_date_missing")
+    elif period_end and period_end != reported_end:
         issues.append("period_end_mismatch")
     if base_form not in FORM_PERIODS:
         issues.append("unsupported_form")
@@ -261,7 +270,8 @@ def label_filing(filing: Mapping[str, Any], facts: Iterable[Any] | None) -> dict
 
 def _sequence_rank(filing: Mapping[str, Any]) -> int | None:
     if (filing.get("amendment_of_id") is None and filing.get("form") in FORM_PERIODS
-            and filing.get("dei_fiscal_year") is not None and filing.get("dei_fiscal_period") in PERIOD_RANK):
+            and filing.get("dei_fiscal_year") is not None and filing.get("dei_fiscal_period") in PERIOD_RANK
+            and not SELF_CONTRADICTED & set(filing.get("issues") or ())):
         return filing["dei_fiscal_year"] * 10 + PERIOD_RANK[filing["dei_fiscal_period"]]
     return None
 
@@ -276,7 +286,9 @@ def check_sequences(filings: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     Adds `duplicate_fiscal_label` and `fiscal_sequence_out_of_order` to the filings
     concerned and withholds their labels. Order is by DEI report date (else the SEC
-    report date), filing date and accession, as in `finance.filing_fiscal`.
+    report date), filing date and accession, as in `finance.filing_fiscal`. A filing
+    with a `SELF_CONTRADICTED` issue is left out: its own facts already refute its
+    year or period, so its label is withheld without touching its neighbours.
     `missing_labels` lists quarters and years between a company's first and last
     label that no filing in the input claims: an acquisition or loading gap, or a
     mislabelled neighbour. Filings marked `in_scope: False` take part in the
