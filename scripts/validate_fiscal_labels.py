@@ -12,7 +12,8 @@ from sec_pipeline.table_relations_cli import save_json
 
 
 def load(path):
-    return json.loads(path.read_text())
+    # UTF-8 on every platform, with or without a byte-order mark; never the platform's default encoding.
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def main(argv=None):

@@ -12,7 +12,8 @@ from sec_pipeline.fiscal_calendar_validation import (
     calculate_fiscal, compare_labels, inspect_dei, inspect_publication,
 )
 
-RULES = json.loads((Path(__file__).resolve().parents[1] / "config/graphrag_fiscal_calendars.json").read_text())["rules"]
+RULES = json.loads((Path(__file__).resolve().parents[1] / "config/graphrag_fiscal_calendars.json")
+                   .read_text(encoding="utf-8"))["rules"]
 
 
 @pytest.mark.parametrize(("cik", "actual", "form", "label", "weeks"), [

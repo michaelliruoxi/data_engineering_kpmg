@@ -11,6 +11,8 @@ With no discovery file, the reported coverage basis is database holdings only.
 
 Run from the repository in the locked project environment. Use the approved AWS
 CA and private libpq settings or add `--prompt-password` in your own terminal.
+The scripts on this page read their JSON inputs as UTF-8, with or without a
+byte-order mark, whatever the platform's default encoding.
 
 ```sh
 PYTHONPATH=src python scripts/validate_historical_tables.py --help

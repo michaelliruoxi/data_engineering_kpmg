@@ -14,6 +14,11 @@ from sec_pipeline.table_relations import read_snapshot
 from sec_pipeline.table_relations_cli import save_json, shared_options
 
 
+def load(path):
+    # UTF-8 on every platform, with or without a byte-order mark; never the platform's default encoding.
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
 def run_receipt(output, date_range, companies, manifest, source_roots, replay):
     repository = Path(__file__).resolve().parents[1]
     git = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repository, capture_output=True, text=True)
@@ -51,7 +56,7 @@ def main(argv=None):
         parser.error("--graphrag-priority limits --ticker to the six GraphRAG companies.")
     companies = {ticker: scope[ticker] for ticker in tickers}
     date_range = GRAPHRAG_DATES if args.graphrag_priority else None
-    inputs = [(str(path), json.loads(path.read_text())) for path in args.manifest]
+    inputs = [(str(path), load(path)) for path in args.manifest]
     if args.download_missing and not args.download_root:
         parser.error("--download-missing requires an explicit --download-root.")
     def run(inventory, reader):
@@ -70,13 +75,13 @@ def main(argv=None):
         args.output.mkdir(parents=True, exist_ok=True)
         run_receipt(args.output, date_range, companies, args.manifest, args.source_root, args.replay)
     if args.replay:
-        inventory = json.loads((args.replay / "shared-inventory.json").read_text())
+        inventory = load(args.replay / "shared-inventory.json")
         inventory["evidence_origin"] = "saved_shared_snapshot_replay_not_live"
         args.output.mkdir(parents=True, exist_ok=True)
         save_json(args.output / "shared-inventory.json", inventory)
         def reader(accession, selection):
             path = args.replay / accession / f"{selection['contract']}--{selection['id']}" / "snapshot.json"
-            return json.loads(path.read_text())
+            return load(path)
         return run(inventory, reader)
     if not args.ca:
         parser.error("Live shared reads require an existing AWS CA bundle (--ca).")

@@ -14,10 +14,11 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     def load(path):
-        return json.loads(path.read_text()) if path is not None else None
+        # UTF-8 on every platform, with or without a byte-order mark; never the platform's default encoding.
+        return json.loads(path.read_text(encoding="utf-8-sig")) if path is not None else None
 
     result = verify_fiscal_outputs(load(args.snapshot), load(args.downstream), load(args.verified_dei))
-    with args.output.open("x") as output:
+    with args.output.open("x", encoding="utf-8") as output:
         json.dump(result, output, indent=2)
         output.write("\n")
     print(result["consistency"], result["correctness"])
