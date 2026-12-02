@@ -163,7 +163,8 @@ def inspect_publication(filing, publications, snapshots):
         if not snapshots:
             raise ValueError("A receiving snapshot directory is required for publication checks.")
         path = snapshots / filing["accession"] / f"{family}--{set_id}" / "snapshot.json"
-        snapshot = json.loads(path.read_text())
+        # UTF-8 on every platform, with or without a byte-order mark; never the platform's default encoding.
+        snapshot = json.loads(path.read_text(encoding="utf-8-sig"))
         if identity(snapshot) != (filing["accession"], filing["filing_id"], family, set_id):
             raise ValueError("Published scope differs from the selected receiving snapshot.")
         exports = publication["exports"]
